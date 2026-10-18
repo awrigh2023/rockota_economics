@@ -222,6 +222,8 @@ export default function RockwellDock() {
   const [attachErr, setAttachErr] = useState<string | null>(null);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [expandTask, setExpandTask] = useState<Task | null>(null);
+  const [goalBoardOpen, setGoalBoardOpen] = useState(false);
+  const [expandGoal, setExpandGoal] = useState<Goal | null>(null);
   const [retryText, setRetryText] = useState<Record<string, string>>({});
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [taskByChat, setTaskByChat] = useState<Record<string, ActiveTaskRef | null>>(() => {
@@ -283,10 +285,10 @@ export default function RockwellDock() {
   useEffect(() => {
     const hasFocus = !!(activeId && (taskByChat[activeId] || goalByChat[activeId]));
     const tabWantsBoard = sidebarTab === 'tasks' || sidebarTab === 'goals';
-    if (open && owner && token && (hasFocus || tabWantsBoard || taskBoardOpen)) {
+    if (open && owner && token && (hasFocus || tabWantsBoard || taskBoardOpen || goalBoardOpen)) {
       loadBoard(token).then(setBoard).catch(() => { /* keep existing */ });
     }
-  }, [open, owner, token, fullscreen, sidebarTab, activeId, taskByChat, goalByChat, taskBoardOpen]);
+  }, [open, owner, token, fullscreen, sidebarTab, activeId, taskByChat, goalByChat, taskBoardOpen, goalBoardOpen]);
 
   // Auto-reconnect: while the dock is open but the model is unreachable, re-probe
   // with backoff, and re-check whenever the window regains focus. Clears the common
@@ -588,7 +590,21 @@ export default function RockwellDock() {
     };
   }
 
+  async function setGoalProgress(goalId: string, progress: number) {
+    if (!token || !board) return;
+    const pct = Math.max(0, Math.min(100, Math.round(progress)));
+    const updated: Board = {
+      ...board,
+      goals: (board.goals ?? []).map((g) => (g.id === goalId ? { ...g, progress: pct } : g)),
+    };
+    setBoard(updated);
+    setExpandGoal((prev) => (prev && prev.id === goalId ? { ...prev, progress: pct } : prev));
+    try { await saveBoard(updated, token); } catch { /* keep local; retry later */ }
+  }
+
   function focusGoal(g: Goal) {
+    setGoalBoardOpen(false);
+    setExpandGoal(null);
     const id = newChatId();
     const gref: GoalRef = { id: g.id, title: g.title, horizon: g.horizon };
     setSessions((prev) => ({ ...prev, [id]: { messages: [], streaming: false } }));
@@ -1053,6 +1069,13 @@ export default function RockwellDock() {
   // Console goals (fullscreen Goals tab), grouped by horizon with progress bars.
   const goalListInner = (
     <>
+      {(board?.goals?.length ?? 0) > 0 && (
+        <button onClick={() => { setExpandGoal(null); setGoalBoardOpen(true); }}
+          className="mb-2 w-full inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-medium"
+          style={{ background: `${GOLD}14`, color: GOLD }}>
+          <Maximize2Icon size={13} /> Expand goals
+        </button>
+      )}
       {!board ? (
         <p className="text-[12px] text-center mt-6" style={{ color: 'rgba(0,0,0,0.45)' }}>Loading your console…</p>
       ) : (board.goals?.length ?? 0) === 0 ? (
@@ -1067,7 +1090,7 @@ export default function RockwellDock() {
               <ul className="space-y-1.5">
                 {items.map((g) => (
                   <li key={g.id}>
-                    <button onClick={() => focusGoal(g)} title={g.title}
+                    <button onClick={() => { setExpandGoal(g); setGoalBoardOpen(true); }} title={g.title}
                       className="w-full text-left rounded-md px-2 py-1.5"
                       style={{ background: activeGoal?.id === g.id ? `${GOLD}1f` : 'transparent', border: `1px solid ${activeGoal?.id === g.id ? `${GOLD}44` : 'transparent'}` }}>
                       <div className="flex items-center gap-2">
@@ -1261,6 +1284,121 @@ export default function RockwellDock() {
                   className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[12px] font-medium"
                   style={{ background: 'transparent', color: GOLD, border: `1px solid ${GOLD}59` }}><CheckIcon size={14} /> Complete</button>
                 <button onClick={() => setExpandTask(null)} className="flex-1 rounded-md py-1.5 text-[12px] font-medium" style={{ background: GOLD, color: NAVY }}>Done</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  })() : null;
+
+  // Expanded goals board (fullscreen overlay): the full list of goals grouped by
+  // horizon. Clicking a goal opens its detail — it does NOT start a Rockwell chat;
+  // engaging Rockwell is an explicit button inside the detail.
+  const goalBoardOverlay = goalBoardOpen && board ? (() => {
+    const allGoals = board.goals ?? [];
+    const avgFor = (h: string) => {
+      const items = allGoals.filter((g) => g.horizon === h);
+      return items.length ? Math.round(items.reduce((s, g) => s + g.progress, 0) / items.length) : 0;
+    };
+    const stats: [string, string][] = [
+      ['Goals', String(allGoals.length)],
+      ...HORIZONS.map((h) => [`${HORIZON_LABEL[h]} avg`, allGoals.some((g) => g.horizon === h) ? `${avgFor(h)}%` : '—'] as [string, string]),
+    ];
+
+    const goalCard = (g: Goal) => {
+      const done = g.progress >= 100;
+      return (
+        <button key={g.id} onClick={() => setExpandGoal(g)} title={g.title}
+          className="w-full text-left rounded-lg px-2.5 py-2" style={{ background: NAVY, border: `1px solid ${GOLD}22` }}>
+          <div className="flex items-center gap-2">
+            <span className={`flex-1 min-w-0 text-[13px] leading-snug ${done ? 'line-through' : ''}`} style={{ color: done ? 'rgba(0,0,0,0.4)' : '#1f2a44' }}>{g.title}</span>
+            <span className="text-[10px] tabular-nums shrink-0" style={{ color: 'rgba(0,0,0,0.5)' }}>{g.progress}%</span>
+          </div>
+          <div className="mt-1.5 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(0,0,0,0.08)' }}>
+            <div style={{ width: `${Math.max(0, Math.min(100, g.progress))}%`, height: '100%', background: GOLD }} />
+          </div>
+          {g.target && <div className="mt-1 text-[10px]" style={{ color: 'rgba(0,0,0,0.4)' }}>Target {g.target}</div>}
+        </button>
+      );
+    };
+
+    const column = (key: string, title: string, count: number, body: ReactNode) => (
+      <div key={key} className="w-64 shrink-0 rounded-xl flex flex-col" style={{ background: PANEL, border: `1px solid ${GOLD}22` }}>
+        <div className="flex items-center justify-between px-3 py-2 rounded-t-xl" style={{ borderBottom: `1px solid ${GOLD}18` }}>
+          <span className="text-[12px] font-semibold" style={{ color: '#0f2e2e' }}>{title}</span>
+          <span className="text-[11px] tabular-nums" style={{ color: 'rgba(0,0,0,0.4)' }}>{count}</span>
+        </div>
+        <div className="p-2 space-y-1.5">{body}</div>
+      </div>
+    );
+
+    return (
+      <div className="absolute inset-0 z-[70] flex flex-col" style={{ background: NAVY }}>
+        <div className="flex items-center gap-2.5 px-4 py-3" style={{ background: PANEL, borderBottom: `1px solid ${GOLD}22` }}>
+          <button onClick={() => setGoalBoardOpen(false)} title="Back to chat" className="p-1.5 rounded-md hover:bg-black/5">
+            <Minimize2Icon size={16} style={{ color: 'rgba(0,0,0,0.7)' }} />
+          </button>
+          <span className="text-sm font-semibold" style={{ color: '#0f2e2e' }}>Goals</span>
+          <div className="flex-1" />
+          <button onClick={refreshBoard} title="Refresh" className="p-1.5 rounded-md hover:bg-black/5">
+            <RefreshCwIcon size={15} style={{ color: 'rgba(0,0,0,0.6)' }} />
+          </button>
+          <button onClick={() => setGoalBoardOpen(false)} title="Close" className="p-1.5 rounded-md hover:bg-black/5">
+            <XIcon size={16} style={{ color: 'rgba(0,0,0,0.7)' }} />
+          </button>
+        </div>
+
+        <div className="px-4 pt-3 grid grid-cols-4 gap-2">
+          {stats.map(([label, val]) => (
+            <div key={label} className="rounded-lg px-3 py-2" style={{ background: PANEL, border: `1px solid ${GOLD}22` }}>
+              <div className="text-[20px] font-semibold leading-tight" style={{ color: GOLD }}>{val}</div>
+              <div className="text-[10px] uppercase tracking-wide" style={{ color: 'rgba(0,0,0,0.45)' }}>{label}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-auto px-4 py-3">
+          {allGoals.length === 0 ? (
+            <p className="text-[13px] mt-6 text-center" style={{ color: 'rgba(0,0,0,0.45)' }}>No goals yet. Add them in the Console.</p>
+          ) : (
+            <div className="flex gap-3 items-start">
+              {HORIZONS.map((h) => {
+                const items = allGoals.filter((g) => g.horizon === h);
+                return column(h, HORIZON_LABEL[h], items.length,
+                  items.length === 0
+                    ? <p className="text-[12px] px-1 py-1.5" style={{ color: 'rgba(0,0,0,0.3)' }}>None.</p>
+                    : items.map(goalCard));
+              })}
+            </div>
+          )}
+        </div>
+
+        {expandGoal && (
+          <div className="absolute inset-0 z-[80] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={() => setExpandGoal(null)}>
+            <div className="w-full max-w-md rounded-xl p-4" style={{ background: NAVY, border: `1px solid ${GOLD}44` }} onClick={(e) => e.stopPropagation()}>
+              <div className="text-sm font-semibold" style={{ color: '#0f2e2e' }}>{expandGoal.title}</div>
+              <div className="text-[11px] mb-3" style={{ color: 'rgba(0,0,0,0.5)' }}>
+                {HORIZON_LABEL[expandGoal.horizon]}{expandGoal.target ? ` · Target ${expandGoal.target}` : ''}
+              </div>
+              <div className="flex items-center gap-2 mb-3">
+                <button onClick={() => setGoalProgress(expandGoal.id, expandGoal.progress - 10)} disabled={expandGoal.progress <= 0}
+                  className="shrink-0 w-6 h-6 inline-flex items-center justify-center rounded-md disabled:opacity-30" style={{ border: `1px solid ${GOLD}59`, color: GOLD }}>−</button>
+                <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: 'rgba(0,0,0,0.1)' }}>
+                  <div style={{ width: `${Math.max(0, Math.min(100, expandGoal.progress))}%`, height: '100%', background: GOLD, transition: 'width .2s' }} />
+                </div>
+                <button onClick={() => setGoalProgress(expandGoal.id, expandGoal.progress + 10)} disabled={expandGoal.progress >= 100}
+                  className="shrink-0 w-6 h-6 inline-flex items-center justify-center rounded-md disabled:opacity-30" style={{ border: `1px solid ${GOLD}59`, color: GOLD }}>+</button>
+                <span className="text-[13px] tabular-nums w-10 text-right" style={{ color: '#0f2e2e' }}>{expandGoal.progress}%</span>
+              </div>
+              {expandGoal.notes?.trim() && (
+                <div className="rw-md text-[12px] mb-3 max-h-56 overflow-y-auto" style={{ color: '#1f2a44' }}><ReactMarkdown remarkPlugins={[remarkGfm]}>{expandGoal.notes}</ReactMarkdown></div>
+              )}
+              <div className="flex gap-2">
+                <button onClick={() => setExpandGoal(null)}
+                  className="flex-1 rounded-md py-1.5 text-[12px] font-medium" style={{ background: 'transparent', color: GOLD, border: `1px solid ${GOLD}59` }}>Close</button>
+                <button onClick={() => focusGoal(expandGoal)}
+                  className="flex-1 rounded-md py-1.5 text-[12px] font-medium" style={{ background: GOLD, color: NAVY }}>Work on this with Rockwell</button>
               </div>
             </div>
           </div>
@@ -1643,6 +1781,7 @@ export default function RockwellDock() {
       </div>
       </div>
       {taskBoardOverlay}
+      {goalBoardOverlay}
     </div>
   );
 }
