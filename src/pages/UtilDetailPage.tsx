@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback, ReactNode } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftIcon,
   RefreshCwIcon,
@@ -8,6 +8,7 @@ import {
   TableIcon,
   BarChart3Icon,
   SearchIcon,
+  Trash2Icon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ViewHost from '../components/ViewHost';
@@ -19,12 +20,16 @@ import {
   listTables,
   getTable,
   getTablePage,
+  deleteUtil,
   UtilManifest,
   DataTableMeta,
   DataTable,
   TableColumn,
 } from '../lib/api';
 import * as XLSX from 'xlsx';
+
+// Only this account may hard-delete utils (mirrors the backend owner gate).
+const OWNER_EMAIL = 'andrewwright2023@outlook.com';
 
 
 // ---------------------------------------------------------------------------
@@ -320,10 +325,17 @@ function WideTableView({ token, utilId, meta }: { token: string; utilId: string;
 }
 
 const UtilDetailInner = ({ id }: { id: string }) => {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const navigate = useNavigate();
+  const isOwner = (user?.email ?? '').toLowerCase() === OWNER_EMAIL;
 
   const [manifest, setManifest] = useState<UtilManifest | null>(null);
   const [tables, setTables] = useState<DataTableMeta[]>([]);
+
+  // Hard-delete (owner only): type-to-confirm, then permanent.
+  const [showDelete, setShowDelete] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   // Single consolidated data tab (grouped spreadsheets) or a view id
   const [activeTab, setActiveTab] = useState<string>('tables');
@@ -448,6 +460,19 @@ const UtilDetailInner = ({ id }: { id: string }) => {
     }
   }
 
+  async function handleDelete() {
+    if (!token || confirmText !== id) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteUtil(token, id);
+      navigate('/utils', { replace: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed');
+      setDeleting(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="w-full min-h-[60vh] flex items-center justify-center text-gray-500">Loading…</div>
@@ -477,15 +502,23 @@ const UtilDetailInner = ({ id }: { id: string }) => {
             )}
             {manifest?.description && <p className="text-sm text-gray-400 mt-0.5 max-w-2xl">{manifest.description}</p>}
           </div>
-          {activeTab === 'tables' && (
-            <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3">
+            {activeTab === 'tables' && (
               <button onClick={handleRefresh} disabled={refreshing}
                 className="inline-flex items-center space-x-2 rounded-md bg-[#243975] px-4 py-2 text-sm font-medium text-white hover:bg-[#1c2e5e] disabled:opacity-60">
                 <RefreshCwIcon size={16} className={refreshing ? 'animate-spin' : ''} />
                 <span>{refreshing ? 'Refreshing…' : 'Refresh all'}</span>
               </button>
-            </div>
-          )}
+            )}
+            {isOwner && (
+              <button onClick={() => { setConfirmText(''); setShowDelete(true); }}
+                title="Delete this util"
+                className="inline-flex items-center space-x-2 rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50">
+                <Trash2Icon size={16} />
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Top-level tabs */}
@@ -569,6 +602,42 @@ const UtilDetailInner = ({ id }: { id: string }) => {
         )}
 
       </div>
+
+      {/* Hard-delete confirm (owner only) */}
+      {isOwner && showDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          onClick={() => { if (!deleting) setShowDelete(false); }}>
+          <div className="bg-white rounded-xl shadow-xl border border-gray-200 w-full max-w-md p-6"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3 text-red-600">
+              <Trash2Icon size={20} />
+              <h2 className="text-lg font-semibold">Delete this util</h2>
+            </div>
+            <p className="text-sm text-gray-600 mb-2">
+              This permanently deletes <span className="font-mono font-medium text-gray-900">{id}</span> — its
+              code bundle and <span className="font-medium">all</span> of its data (series, observations, and tables).
+              This cannot be undone.
+            </p>
+            <p className="text-sm text-gray-600 mb-3">
+              Type <span className="font-mono font-medium text-gray-900">{id}</span> to confirm:
+            </p>
+            <input autoFocus value={confirmText} onChange={(e) => setConfirmText(e.target.value)}
+              placeholder={id} disabled={deleting}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md mb-4 focus:outline-none focus:ring-1 focus:ring-red-500 font-mono" />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowDelete(false)} disabled={deleting}
+                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                Cancel
+              </button>
+              <button onClick={handleDelete} disabled={deleting || confirmText !== id}
+                className="inline-flex items-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-40">
+                <Trash2Icon size={16} />
+                {deleting ? 'Deleting…' : 'Delete permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

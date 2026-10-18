@@ -195,6 +195,22 @@ export async function getRefreshStatus(token: string, id: string): Promise<Refre
   return getJson<RefreshJob>(`/api/utils/${id}/refresh`, token);
 }
 
+/**
+ * Permanently delete a util: removes its code bundle AND purges all of its data
+ * (series, observations, and wide tables). Owner-only, enforced by the backend.
+ * This is a hard delete with no undo.
+ */
+export async function deleteUtil(token: string, id: string): Promise<void> {
+  const res = await fetch(`${API_URL}/api/utils/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail ?? `Delete failed (${res.status})`);
+  }
+}
+
 // Generates a util report on the server and downloads the returned PDF.
 export async function downloadReport(token: string, utilId: string, reportId: string): Promise<void> {
   const res = await fetch(`${API_URL}/api/utils/${utilId}/reports/${reportId}`, {
