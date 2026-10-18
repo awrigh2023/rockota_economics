@@ -1,8 +1,37 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PackageIcon, LockIcon, PlusIcon } from 'lucide-react';
+import {
+  PackageIcon, LockIcon, PlusIcon,
+  GraduationCap, Users, TrendingUp, Briefcase, CloudLightning, Route,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { listUtils, UtilManifest } from '../lib/api';
+
+// Per-util icons. Keyed by util id; unmapped utils fall back to the Rockwell Orb,
+// so new utils still render without a code change here.
+const UTIL_ICONS: Record<string, LucideIcon> = {
+  act_scores: GraduationCap,
+  co_demography: Users,
+  gdp: TrendingUp,
+  labor_market: Briefcase,
+  noaa_storms: CloudLightning,
+  transportation: Route,
+};
+
+function UtilIcon({ id, size = 44 }: { id: string; size?: number }) {
+  const Icon = UTIL_ICONS[id];
+  if (!Icon) return <Orb size={size} />;
+  return (
+    <span
+      className="shrink-0 rounded-full bg-[#008080]/10 border border-[#008080]/30 flex items-center justify-center"
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
+      <Icon size={Math.round(size * 0.5)} className="text-[#008080]" strokeWidth={1.75} />
+    </span>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Orb — the Rockwell mark, matching the home page: the 🪨 in a navy circle
@@ -44,7 +73,7 @@ function UtilCard({ util }: { util: UtilManifest }) {
   return (
     <div className="group bg-white rounded-xl shadow-sm border border-gray-100 p-5 sm:p-6 flex flex-col h-full hover:shadow-md hover:border-[#008080]/40 transition duration-150">
       <div className="flex items-center gap-3 mb-3">
-        <Orb size={44} />
+        <UtilIcon id={util.id} size={44} />
         <Link
           to={`/utils/${util.id}`}
           className="text-base sm:text-lg font-semibold text-gray-900 leading-snug min-w-0 line-clamp-2 hover:text-[#008080]"
