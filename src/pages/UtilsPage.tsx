@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   PackageIcon, LockIcon, PlusIcon,
-  GraduationCap, Users, TrendingUp, Briefcase, CloudLightning, Route,
+  GraduationCap, Users, TrendingUp, Briefcase, CloudLightning, Route, PencilLine,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +12,7 @@ import { listUtils, UtilManifest } from '../lib/api';
 // so new utils still render without a code change here.
 const UTIL_ICONS: Record<string, LucideIcon> = {
   act_scores: GraduationCap,
+  sat_scores: PencilLine,
   co_demography: Users,
   gdp: TrendingUp,
   labor_market: Briefcase,

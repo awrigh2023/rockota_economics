@@ -20,6 +20,7 @@ import {
   listTables,
   getTable,
   getTablePage,
+  listSeries,
   deleteUtil,
   UtilManifest,
   DataTableMeta,
@@ -331,6 +332,7 @@ const UtilDetailInner = ({ id }: { id: string }) => {
 
   const [manifest, setManifest] = useState<UtilManifest | null>(null);
   const [tables, setTables] = useState<DataTableMeta[]>([]);
+  const [seriesCount, setSeriesCount] = useState(0);
 
   // Hard-delete (owner only): type-to-confirm, then permanent.
   const [showDelete, setShowDelete] = useState(false);
@@ -392,12 +394,14 @@ const UtilDetailInner = ({ id }: { id: string }) => {
     setLoading(true);
     setError(null);
     try {
-      const [m, t] = await Promise.all([
+      const [m, t, s] = await Promise.all([
         getUtil(token, id),
         listTables(token, id).catch(() => [] as DataTableMeta[]),
+        listSeries(token, id).catch(() => []),
       ]);
       setManifest(m);
       setTables(t);
+      setSeriesCount(Array.isArray(s) ? s.length : 0);
       setActiveTableCode((prev) => prev ?? t[0]?.code ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load util');
@@ -535,11 +539,28 @@ const UtilDetailInner = ({ id }: { id: string }) => {
         {/* Data tab: grouped, navigable spreadsheets */}
         {activeTab === 'tables' && (
           tables.length === 0 ? (
-            <div className="bg-white rounded-lg shadow-sm border border-gray-100 p-10 text-center">
-              <DatabaseIcon size={40} className="text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-600 mb-1">No data stored yet.</p>
-              <p className="text-sm text-gray-400">Click <span className="font-medium">Refresh data</span> to pull the latest.</p>
-            </div>
+            seriesCount > 0 ? (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-100 p-10 text-center">
+                <DatabaseIcon size={40} className="text-[#008080]/40 mx-auto mb-4" />
+                <p className="text-gray-700 mb-1">This util stores <span className="font-medium">time-series data</span> — {seriesCount.toLocaleString()} series.</p>
+                <p className="text-sm text-gray-500 mb-4">
+                  Time-series isn’t shown as a spreadsheet here.{' '}
+                  {views.length > 0 ? 'Open a chart view to explore it.' : 'Explore it in the data explorer.'}
+                </p>
+                {views.length > 0 && (
+                  <button onClick={() => setActiveTab(views[0].id)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#008080] px-4 py-2 text-sm font-medium text-white hover:bg-[#006666]">
+                    <BarChart3Icon size={16} /> Open {views[0].name}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-100 p-10 text-center">
+                <DatabaseIcon size={40} className="text-gray-300 mx-auto mb-4" />
+                <p className="text-gray-600 mb-1">No data stored yet.</p>
+                <p className="text-sm text-gray-400">Click <span className="font-medium">Refresh all</span> to pull the latest.</p>
+              </div>
+            )
           ) : (
             <div>
               {/* Group sub-tabs (State & Regional / County / …) */}
