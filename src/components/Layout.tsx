@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { BookOpenIcon, PackageIcon, HomeIcon, FlaskConicalIcon, BotIcon, Menu, X } from 'lucide-react';
+import { BookOpenIcon, PackageIcon, HomeIcon, FlaskConicalIcon, BotIcon, LayoutDashboardIcon, Menu, X } from 'lucide-react';
 import UserMenu from './UserMenu';
 import RockwellDock from './rockwell/RockwellDock';
 const Layout = () => {
@@ -44,6 +44,10 @@ const Layout = () => {
             <Link to="/rockwell" className={`flex items-center space-x-1 px-3 py-2 rounded-md text-sm font-medium ${isActive('/rockwell') ? 'bg-[#243975] text-white' : 'text-gray-700 hover:bg-gray-100'}`}>
               <BotIcon size={18} />
               <span>Rockwell</span>
+            </Link>
+            <Link to="/console" className={`flex items-center space-x-1 px-3 py-2 rounded-md text-sm font-medium ${isActive('/console') ? 'bg-[#243975] text-white' : 'text-gray-700 hover:bg-gray-100'}`}>
+              <LayoutDashboardIcon size={18} />
+              <span>Console</span>
             </Link>
             <Link to="/research" className={`flex items-center space-x-1 px-3 py-2 rounded-md text-sm font-medium ${isActive('/research') ? 'bg-[#243975] text-white' : 'text-gray-700 hover:bg-gray-100'}`}>
               <FlaskConicalIcon size={18} />

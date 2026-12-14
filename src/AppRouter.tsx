@@ -11,6 +11,7 @@ import UtilsPage from './pages/UtilsPage';
 import UtilDetailPage from './pages/UtilDetailPage';
 import RockwellPage from './pages/RockwellPage';
 import DeckPage from './pages/DeckPage';
+import ConsolePage from './pages/ConsolePage';
 export function AppRouter() {
   return <AuthProvider>
       <BrowserRouter>
@@ -27,6 +28,7 @@ export function AppRouter() {
             <Route path="rockwell" element={<RockwellPage />} />
             {/* Authenticated-only routes */}
             <Route element={<ProtectedRoute />}>
+              <Route path="console" element={<ConsolePage />} />
               <Route path="data" element={<DataPage />} />
               <Route path="utils/:id" element={<UtilDetailPage />} />
             </Route>
