@@ -193,7 +193,7 @@ function VaultPulseStrip({ token }: { token: string }) {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {items.map((it) => (
                 <div key={it.label} className="flex items-center gap-2.5">
-                  <div className="bg-[#008080] border-2 border-[#1a1a1a] rounded p-1.5 shrink-0">
+                  <div className="bg-[#008080] rounded-md p-1.5 shrink-0">
                     <it.icon size={16} className="text-white" />
                   </div>
                   <div className="min-w-0">
@@ -278,7 +278,7 @@ interface EditorProps {
 function TaskEditor({ task, buckets, onSave, onDelete, onClose }: EditorProps) {
   const [draft, setDraft] = useState<Task>(task);
   const set = <K extends keyof Task>(k: K, v: Task[K]) => setDraft((d) => ({ ...d, [k]: v }));
-  const field = 'mt-1 w-full rounded-md border-2 border-[#1a1a1a] px-2 py-1.5 text-sm text-gray-800 bg-white focus:outline-none';
+  const field = 'mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm text-gray-800 bg-white focus:outline-none focus:ring-1 focus:ring-[#008080]';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onClose}>
@@ -288,7 +288,7 @@ function TaskEditor({ task, buckets, onSave, onDelete, onClose }: EditorProps) {
             autoFocus
             value={draft.title}
             onChange={(e) => set('title', e.target.value)}
-            className="w-full text-base font-medium text-gray-900 border-b-2 border-[#1a1a1a] pb-2 mb-4 focus:outline-none"
+            className="w-full text-base font-medium text-gray-900 border-b border-gray-200 pb-2 mb-4 focus:outline-none focus:border-[#008080]"
             placeholder="Task title"
           />
           <div className="grid grid-cols-2 gap-3 mb-3">
@@ -492,7 +492,7 @@ interface GoalEditorProps {
 function GoalEditor({ goal, onSave, onDelete, onClose }: GoalEditorProps) {
   const [draft, setDraft] = useState<Goal>(goal);
   const set = <K extends keyof Goal>(k: K, v: Goal[K]) => setDraft((d) => ({ ...d, [k]: v }));
-  const field = 'mt-1 w-full rounded-md border-2 border-[#1a1a1a] px-2 py-1.5 text-sm text-gray-800 bg-white focus:outline-none';
+  const field = 'mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm text-gray-800 bg-white focus:outline-none focus:ring-1 focus:ring-[#008080]';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onClose}>
@@ -502,7 +502,7 @@ function GoalEditor({ goal, onSave, onDelete, onClose }: GoalEditorProps) {
             autoFocus
             value={draft.title}
             onChange={(e) => set('title', e.target.value)}
-            className="w-full text-base font-medium text-gray-900 border-b-2 border-[#1a1a1a] pb-2 mb-4 focus:outline-none"
+            className="w-full text-base font-medium text-gray-900 border-b border-gray-200 pb-2 mb-4 focus:outline-none focus:border-[#008080]"
             placeholder="Goal"
           />
           <div className="grid grid-cols-2 gap-3 mb-4">
@@ -597,7 +597,7 @@ function GoalsColumn({ horizon, goals, onAdd, onSetProgress, onOpen, onEdit }: {
             onBlur={submit}
             onKeyDown={(e) => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') { setTitle(''); setAdding(false); } }}
             placeholder="Goal, Enter to add"
-            className="w-full rounded-md border-2 border-[#008080] px-2.5 py-1.5 text-sm focus:outline-none"
+            className="w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-[#008080]"
           />
         ) : (
           <button onClick={() => setAdding(true)}
@@ -736,7 +736,7 @@ function BucketColumn(props: ColumnProps) {
             onBlur={submitAdd}
             onKeyDown={(e) => { if (e.key === 'Enter') submitAdd(); if (e.key === 'Escape') { setNewTitle(''); setAdding(false); } }}
             placeholder="Task title, Enter to add"
-            className="w-full rounded-md border-2 border-[#008080] px-2.5 py-1.5 text-sm focus:outline-none"
+            className="w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-[#008080]"
           />
         ) : (
           <button onClick={() => setAdding(true)}
@@ -1354,7 +1354,7 @@ const ConsolePage = () => {
           className="mb-6"
           right={
             <>
-              <span className={`mac-title !bg-transparent !border-0 !text-white/90 ${saveState === 'error' ? '!text-red-200' : ''}`}>
+              <span className={`mac-title !bg-transparent !border-0 !text-gray-400 ${saveState === 'error' ? '!text-red-500' : ''}`}>
                 {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved'}
               </span>
             </>
@@ -1362,7 +1362,7 @@ const ConsolePage = () => {
         >
           <div className="p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="bg-[#243975] border-2 border-[#1a1a1a] p-2.5 rounded-md shadow-[2px_2px_0_0_rgba(26,26,26,0.85)]">
+              <div className="bg-[#243975] p-2.5 rounded-lg">
                 <LayoutDashboardIcon size={24} className="text-white" />
               </div>
               <div>
@@ -1445,7 +1445,7 @@ const ConsolePage = () => {
                   if (e.key === 'Escape') { setBucketName(''); setAddingBucket(false); }
                 }}
                 placeholder="Bucket name, Enter to add"
-                className="w-full rounded-lg border-2 border-[#008080] px-3 py-2.5 text-sm focus:outline-none"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-[#008080]"
               />
             ) : (
               <button onClick={() => setAddingBucket(true)}
