@@ -894,19 +894,23 @@ function isoDate(y: number, m: number, d: number): string {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-function CalendarPanel({ board, onAdd, onSaveEvent, onDeleteEvent }: {
+function CalendarPanel({ board, onAdd, onSaveEvent, onDeleteEvent, onAddTask, onToggleTask }: {
   board: Board;
   onAdd: (date: string, title: string, time: string) => void;
   onSaveEvent: (ev: CalendarEvent) => void;
   onDeleteEvent: (id: string) => void;
+  onAddTask: (bucketId: string, title: string, due: string) => void;
+  onToggleTask: (id: string) => void;
 }) {
   const today = todayStr();
   const [ty, tm] = [new Date().getFullYear(), new Date().getMonth()];
   const [vy, setVy] = useState(ty);
   const [vm, setVm] = useState(tm);
   const [selected, setSelected] = useState(today);
+  const [mode, setMode] = useState<'event' | 'task'>('event');
   const [newTitle, setNewTitle] = useState('');
   const [newTime, setNewTime] = useState('');
+  const [newBucket, setNewBucket] = useState(board.buckets[0]?.id ?? '');
   const [editId, setEditId] = useState<string | null>(null);
   const [eTitle, setETitle] = useState('');
   const [eTime, setETime] = useState('');
@@ -924,7 +928,7 @@ function CalendarPanel({ board, onAdd, onSaveEvent, onDeleteEvent }: {
   const tasksByDue = useMemo(() => {
     const m = new Map<string, Task[]>();
     for (const t of board.tasks) {
-      if (t.status === 'done' || !t.due) continue;
+      if (!t.due) continue;
       if (!m.has(t.due)) m.set(t.due, []);
       m.get(t.due)!.push(t);
     }
@@ -948,7 +952,12 @@ function CalendarPanel({ board, onAdd, onSaveEvent, onDeleteEvent }: {
   function submitAdd() {
     const t = newTitle.trim();
     if (!t) return;
-    onAdd(selected, t, newTime);
+    if (mode === 'task') {
+      if (!newBucket) return;
+      onAddTask(newBucket, t, selected);
+    } else {
+      onAdd(selected, t, newTime);
+    }
     setNewTitle(''); setNewTime('');
   }
   function startEdit(ev: CalendarEvent) { setEditId(ev.id); setETitle(ev.title); setETime(ev.time); }
@@ -959,117 +968,144 @@ function CalendarPanel({ board, onAdd, onSaveEvent, onDeleteEvent }: {
   }
 
   const dayEvents = eventsByDate.get(selected) ?? [];
-  const dayTasks = tasksByDue.get(selected) ?? [];
+  const dayTasks = (tasksByDue.get(selected) ?? []).slice().sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done'));
   const selParts = selected.split('-').map(Number);
   const selLabel = new Date(selParts[0], selParts[1] - 1, selParts[2])
     .toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
+  const navBtn = 'inline-flex items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 h-8 w-8';
+
   return (
-    <MacWindow
-      title={<span className="inline-flex items-center gap-1.5"><CalendarIcon size={12} /> Calendar</span>}
-      tone="sage"
-      className="mb-6"
-    >
-      <div className="p-4 flex flex-col lg:flex-row gap-4">
+    <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6">
+      <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex items-center gap-2">
+        <CalendarIcon size={18} className="text-[#008080]" />
+        <h2 className="text-base font-semibold text-[#243975]">Calendar</h2>
+      </div>
+
+      <div className="p-4 sm:p-5 flex flex-col lg:flex-row gap-5">
         {/* Month grid */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between mb-2">
-            <div className="font-crt text-xl text-[#243975]">{MONTHS[vm]} {vy}</div>
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-lg font-semibold text-[#243975]">{MONTHS[vm]} {vy}</div>
             <div className="flex items-center gap-1.5">
-              <button onClick={goToday} className="mac-btn text-xs">Today</button>
-              <button onClick={prevMonth} className="mac-btn !px-2"><ChevronLeftIcon size={14} /></button>
-              <button onClick={nextMonth} className="mac-btn !px-2"><ChevronRightIcon size={14} /></button>
+              <button onClick={goToday} className="rounded-md border border-gray-200 text-gray-700 hover:bg-gray-50 text-sm px-3 h-8">Today</button>
+              <button onClick={prevMonth} className={navBtn}><ChevronLeftIcon size={16} /></button>
+              <button onClick={nextMonth} className={navBtn}><ChevronRightIcon size={16} /></button>
             </div>
           </div>
           <div className="grid grid-cols-7 gap-1 mb-1">
             {WEEKDAYS.map((w, i) => (
-              <div key={i} className="text-center text-[11px] font-semibold text-gray-500">{w}</div>
+              <div key={i} className="text-center text-[11px] font-medium text-gray-400 uppercase">{w}</div>
             ))}
           </div>
           <div className="grid grid-cols-7 gap-1">
             {cells.map((c, i) => {
-              if (!c.date) return <div key={i} className="aspect-square rounded-md bg-transparent" />;
+              if (!c.date) return <div key={i} className="aspect-square sm:aspect-[4/3]" />;
               const evs = eventsByDate.get(c.date) ?? [];
-              const hasTasks = (tasksByDue.get(c.date) ?? []).length > 0;
+              const openTasks = (tasksByDue.get(c.date) ?? []).filter((t) => t.status !== 'done').length;
               const isToday = c.date === today;
               const isSel = c.date === selected;
               return (
                 <button key={i} onClick={() => setSelected(c.date!)}
-                  className={`aspect-square rounded-md border p-1 text-left overflow-hidden transition-colors ${
-                    isSel ? 'border-[#243975] bg-[#243975]/10' : 'border-gray-200 bg-white hover:border-[#008080]'
+                  className={`aspect-square sm:aspect-[4/3] rounded-lg border p-1 sm:p-1.5 text-left overflow-hidden transition-colors ${
+                    isSel ? 'border-[#008080] bg-[#008080]/5 ring-1 ring-[#008080]' : 'border-gray-100 hover:border-[#008080]/50 hover:bg-gray-50'
                   }`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[11px] font-semibold ${isToday ? 'bg-[#008080] text-white rounded-full w-5 h-5 inline-flex items-center justify-center' : 'text-gray-700'}`}>{c.day}</span>
-                    {hasTasks && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title="Tasks due" />}
+                    <span className={`text-xs font-semibold ${isToday ? 'bg-[#008080] text-white rounded-full w-5 h-5 inline-flex items-center justify-center' : 'text-gray-700'}`}>{c.day}</span>
+                    {openTasks > 0 && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={`${openTasks} task(s) due`} />}
                   </div>
-                  <div className="mt-0.5 space-y-0.5">
+                  <div className="mt-1 space-y-0.5 hidden sm:block">
                     {evs.slice(0, 2).map((ev) => (
-                      <div key={ev.id} className="truncate text-[10px] leading-tight rounded px-1 bg-[#008080]/15 text-[#0f2e2e]">{ev.title}</div>
+                      <div key={ev.id} className="truncate text-[10px] leading-tight rounded px-1 py-0.5 bg-[#008080]/12 text-[#0f2e2e]">{ev.title}</div>
                     ))}
-                    {evs.length > 2 && <div className="text-[10px] text-gray-500">+{evs.length - 2} more</div>}
+                    {evs.length > 2 && <div className="text-[10px] text-gray-400">+{evs.length - 2} more</div>}
                   </div>
+                  {/* mobile: dots instead of chips */}
+                  {evs.length > 0 && <div className="sm:hidden mt-1 flex gap-0.5">{evs.slice(0, 3).map((ev) => <span key={ev.id} className="w-1.5 h-1.5 rounded-full bg-[#008080]" />)}</div>}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Day agenda: events + tasks due, together */}
-        <div className="lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-gray-200 lg:pl-4 pt-3 lg:pt-0">
-          <div className="font-crt text-lg text-[#243975] mb-2">{selLabel}</div>
+        {/* Day agenda: events + tasks, together */}
+        <div className="lg:w-80 shrink-0 lg:border-l border-gray-100 lg:pl-5">
+          <div className="text-[15px] font-semibold text-[#243975] mb-3">{selLabel}</div>
 
           {dayEvents.length === 0 && dayTasks.length === 0 && (
-            <p className="text-sm text-gray-400 mb-3">Nothing scheduled.</p>
+            <p className="text-sm text-gray-400 mb-4">Nothing scheduled.</p>
           )}
 
-          <div className="space-y-1.5 mb-3">
+          <div className="space-y-2 mb-4">
             {dayEvents.map((ev) => (
-              <div key={ev.id} className="group rounded-md border border-[#008080]/30 bg-[#008080]/5 px-2.5 py-1.5">
+              <div key={ev.id} className="group rounded-lg border border-[#008080]/25 bg-[#008080]/5 px-3 py-2">
                 {editId === ev.id ? (
                   <div className="flex items-center gap-1.5">
                     <input type="time" value={eTime} onChange={(e) => setETime(e.target.value)}
-                      className="w-24 rounded border border-gray-300 px-1 py-0.5 text-xs" />
+                      className="w-24 rounded-md border border-gray-300 px-1.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-[#008080]" />
                     <input autoFocus value={eTitle} onChange={(e) => setETitle(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(ev); if (e.key === 'Escape') setEditId(null); }}
-                      className="flex-1 min-w-0 rounded border border-gray-300 px-1.5 py-0.5 text-xs" />
-                    <button onClick={() => commitEdit(ev)} className="text-[#008080]"><CheckCircle2Icon size={15} /></button>
+                      className="flex-1 min-w-0 rounded-md border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-[#008080]" />
+                    <button onClick={() => commitEdit(ev)} className="text-[#008080] shrink-0"><CheckCircle2Icon size={18} /></button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <span className="text-[11px] font-semibold text-[#006666] w-16 shrink-0">{eventTimeLabel(ev.time)}</span>
                     <span className="flex-1 min-w-0 text-sm text-gray-800 truncate">{ev.title}</span>
-                    <button onClick={() => startEdit(ev)} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#243975]"><PencilIcon size={13} /></button>
-                    <button onClick={() => onDeleteEvent(ev.id)} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-600"><Trash2Icon size={13} /></button>
+                    <button onClick={() => startEdit(ev)} className="shrink-0 text-gray-400 hover:text-[#243975] sm:opacity-0 sm:group-hover:opacity-100"><PencilIcon size={14} /></button>
+                    <button onClick={() => onDeleteEvent(ev.id)} className="shrink-0 text-gray-400 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100"><Trash2Icon size={14} /></button>
                   </div>
                 )}
               </div>
             ))}
 
-            {dayTasks.map((t) => (
-              <div key={t.id} className="rounded-md border border-amber-300/60 bg-amber-50 px-2.5 py-1.5 flex items-center gap-2">
-                <FlagIcon size={12} className="text-amber-600 shrink-0" />
-                <span className="flex-1 min-w-0 text-sm text-gray-800 truncate">{t.title}</span>
-                <span className="text-[10px] text-gray-500 shrink-0">{bucketName(t.bucketId)} · due</span>
-              </div>
-            ))}
+            {dayTasks.map((t) => {
+              const done = t.status === 'done';
+              return (
+                <div key={t.id} className="rounded-lg border border-gray-150 bg-white px-3 py-2 flex items-center gap-2.5 border-gray-200">
+                  <button onClick={() => onToggleTask(t.id)} className="shrink-0" title={done ? 'Mark not done' : 'Mark done'}>
+                    {done ? <CheckCircle2Icon size={18} className="text-[#008080]" /> : <CircleIcon size={18} className="text-gray-300 hover:text-[#008080]" />}
+                  </button>
+                  <span className={`flex-1 min-w-0 text-sm truncate ${done ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{t.title}</span>
+                  <span className="text-[10px] text-gray-400 shrink-0">{bucketName(t.bucketId)}</span>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Add event */}
-          <div className="flex items-center gap-1.5">
-            <input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)}
-              className="w-24 rounded-md border-2 border-[#008080]/40 px-1.5 py-1.5 text-xs focus:outline-none" />
-            <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') submitAdd(); }}
-              placeholder="Add event…"
-              className="flex-1 min-w-0 rounded-md border-2 border-[#008080]/40 px-2.5 py-1.5 text-sm focus:outline-none focus:border-[#008080]" />
-            <button onClick={submitAdd} disabled={!newTitle.trim()}
-              className="shrink-0 inline-flex items-center justify-center rounded-md bg-[#008080] text-white disabled:opacity-40" style={{ width: 32, height: 32 }}>
-              <PlusIcon size={16} />
-            </button>
+          {/* Add — Event or Task for the selected day */}
+          <div>
+            <div className="inline-flex rounded-md border border-gray-200 p-0.5 mb-2">
+              {(['event', 'task'] as const).map((m) => (
+                <button key={m} onClick={() => setMode(m)}
+                  className={`px-3 py-1 text-xs font-medium rounded ${mode === m ? 'bg-[#008080] text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+                  {m === 'event' ? 'Event' : 'Task'}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {mode === 'event' ? (
+                <input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)}
+                  className="w-24 rounded-md border border-gray-300 px-2 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#008080]" />
+              ) : (
+                <select value={newBucket} onChange={(e) => setNewBucket(e.target.value)}
+                  className="w-28 rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#008080]">
+                  {board.buckets.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              )}
+              <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') submitAdd(); }}
+                placeholder={mode === 'event' ? 'Add event…' : 'Add task…'}
+                className="flex-1 min-w-0 rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[#008080]" />
+              <button onClick={submitAdd} disabled={!newTitle.trim()}
+                className="shrink-0 inline-flex items-center justify-center rounded-md bg-[#008080] text-white hover:bg-[#006666] disabled:opacity-40 h-9 w-9">
+                <PlusIcon size={16} />
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </MacWindow>
+    </div>
   );
 }
 
@@ -1151,6 +1187,27 @@ const ConsolePage = () => {
       };
       return { ...b, tasks: [...b.tasks, task] };
     });
+  }
+
+  function addTaskForDay(bucketId: string, title: string, due: string) {
+    update((b) => {
+      const now = new Date().toISOString();
+      const maxOrder = Math.max(0, ...b.tasks.filter((t) => t.bucketId === bucketId).map((t) => t.order));
+      const task: Task = {
+        id: newId('t'), title, bucketId, status: 'todo', priority: 'none',
+        due, notes: '', order: maxOrder + 1, createdAt: now, updatedAt: now,
+      };
+      return { ...b, tasks: [...b.tasks, task] };
+    });
+  }
+
+  function toggleTaskDone(id: string) {
+    update((b) => ({
+      ...b,
+      tasks: b.tasks.map((t) => (t.id === id
+        ? { ...t, status: t.status === 'done' ? 'todo' : 'done', updatedAt: new Date().toISOString() }
+        : t)),
+    }));
   }
 
   function saveTask(t: Task) {
@@ -1342,6 +1399,8 @@ const ConsolePage = () => {
           onAdd={addCalendarEvent}
           onSaveEvent={saveCalendarEvent}
           onDeleteEvent={deleteCalendarEvent}
+          onAddTask={addTaskForDay}
+          onToggleTask={toggleTaskDone}
         />
 
         {/* Goals */}
