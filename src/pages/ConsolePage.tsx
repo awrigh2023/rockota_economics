@@ -35,6 +35,7 @@ import {
   Status,
   Priority,
   ScheduleItem,
+  CalendarEvent,
   STATUS_LABEL,
   PRIORITY_LABEL,
   HORIZON_LABEL,
@@ -46,6 +47,9 @@ import {
   newGoal,
   newScheduleItem,
   scheduleMinutes,
+  newCalendarEvent,
+  eventMinutes,
+  eventTimeLabel,
 } from '../lib/console';
 import {
   detectLocalModel, getSource, getPreferredModel, streamLocalChat,
@@ -881,6 +885,194 @@ function SchedulePanel({ board, token, onAdd, onToggle, onSave, onDelete }: {
 }
 
 // ---------------------------------------------------------------------------
+// Calendar — native Rockota events on a month grid, with a day agenda that
+// shows events AND tasks due that day together.
+// ---------------------------------------------------------------------------
+function isoDate(y: number, m: number, d: number): string {
+  return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+function CalendarPanel({ board, onAdd, onSaveEvent, onDeleteEvent }: {
+  board: Board;
+  onAdd: (date: string, title: string, time: string) => void;
+  onSaveEvent: (ev: CalendarEvent) => void;
+  onDeleteEvent: (id: string) => void;
+}) {
+  const today = todayStr();
+  const [ty, tm] = [new Date().getFullYear(), new Date().getMonth()];
+  const [vy, setVy] = useState(ty);
+  const [vm, setVm] = useState(tm);
+  const [selected, setSelected] = useState(today);
+  const [newTitle, setNewTitle] = useState('');
+  const [newTime, setNewTime] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [eTitle, setETitle] = useState('');
+  const [eTime, setETime] = useState('');
+
+  const eventsByDate = useMemo(() => {
+    const m = new Map<string, CalendarEvent[]>();
+    for (const ev of board.calendar ?? []) {
+      if (!m.has(ev.date)) m.set(ev.date, []);
+      m.get(ev.date)!.push(ev);
+    }
+    for (const list of m.values()) list.sort((a, b) => eventMinutes(a.time) - eventMinutes(b.time));
+    return m;
+  }, [board.calendar]);
+
+  const tasksByDue = useMemo(() => {
+    const m = new Map<string, Task[]>();
+    for (const t of board.tasks) {
+      if (t.status === 'done' || !t.due) continue;
+      if (!m.has(t.due)) m.set(t.due, []);
+      m.get(t.due)!.push(t);
+    }
+    return m;
+  }, [board.tasks]);
+
+  const bucketName = (id: string) => board.buckets.find((b) => b.id === id)?.name ?? '';
+
+  function prevMonth() { const d = new Date(vy, vm - 1, 1); setVy(d.getFullYear()); setVm(d.getMonth()); }
+  function nextMonth() { const d = new Date(vy, vm + 1, 1); setVy(d.getFullYear()); setVm(d.getMonth()); }
+  function goToday() { setVy(ty); setVm(tm); setSelected(today); }
+
+  const startWeekday = new Date(vy, vm, 1).getDay();
+  const daysInMonth = new Date(vy, vm + 1, 0).getDate();
+  const cells: { date: string | null; day: number }[] = [];
+  for (let i = 0; i < 42; i++) {
+    const day = i - startWeekday + 1;
+    cells.push(day >= 1 && day <= daysInMonth ? { date: isoDate(vy, vm, day), day } : { date: null, day: 0 });
+  }
+
+  function submitAdd() {
+    const t = newTitle.trim();
+    if (!t) return;
+    onAdd(selected, t, newTime);
+    setNewTitle(''); setNewTime('');
+  }
+  function startEdit(ev: CalendarEvent) { setEditId(ev.id); setETitle(ev.title); setETime(ev.time); }
+  function commitEdit(ev: CalendarEvent) {
+    if (!eTitle.trim()) return;
+    onSaveEvent({ ...ev, title: eTitle.trim(), time: eTime, updatedAt: new Date().toISOString() });
+    setEditId(null);
+  }
+
+  const dayEvents = eventsByDate.get(selected) ?? [];
+  const dayTasks = tasksByDue.get(selected) ?? [];
+  const selParts = selected.split('-').map(Number);
+  const selLabel = new Date(selParts[0], selParts[1] - 1, selParts[2])
+    .toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+
+  return (
+    <MacWindow
+      title={<span className="inline-flex items-center gap-1.5"><CalendarIcon size={12} /> Calendar</span>}
+      tone="sage"
+      className="mb-6"
+    >
+      <div className="p-4 flex flex-col lg:flex-row gap-4">
+        {/* Month grid */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between mb-2">
+            <div className="font-crt text-xl text-[#243975]">{MONTHS[vm]} {vy}</div>
+            <div className="flex items-center gap-1.5">
+              <button onClick={goToday} className="mac-btn text-xs">Today</button>
+              <button onClick={prevMonth} className="mac-btn !px-2"><ChevronLeftIcon size={14} /></button>
+              <button onClick={nextMonth} className="mac-btn !px-2"><ChevronRightIcon size={14} /></button>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 gap-1 mb-1">
+            {WEEKDAYS.map((w, i) => (
+              <div key={i} className="text-center text-[11px] font-semibold text-gray-500">{w}</div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {cells.map((c, i) => {
+              if (!c.date) return <div key={i} className="aspect-square rounded-md bg-transparent" />;
+              const evs = eventsByDate.get(c.date) ?? [];
+              const hasTasks = (tasksByDue.get(c.date) ?? []).length > 0;
+              const isToday = c.date === today;
+              const isSel = c.date === selected;
+              return (
+                <button key={i} onClick={() => setSelected(c.date!)}
+                  className={`aspect-square rounded-md border p-1 text-left overflow-hidden transition-colors ${
+                    isSel ? 'border-[#243975] bg-[#243975]/10' : 'border-gray-200 bg-white hover:border-[#008080]'
+                  }`}>
+                  <div className="flex items-center justify-between">
+                    <span className={`text-[11px] font-semibold ${isToday ? 'bg-[#008080] text-white rounded-full w-5 h-5 inline-flex items-center justify-center' : 'text-gray-700'}`}>{c.day}</span>
+                    {hasTasks && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title="Tasks due" />}
+                  </div>
+                  <div className="mt-0.5 space-y-0.5">
+                    {evs.slice(0, 2).map((ev) => (
+                      <div key={ev.id} className="truncate text-[10px] leading-tight rounded px-1 bg-[#008080]/15 text-[#0f2e2e]">{ev.title}</div>
+                    ))}
+                    {evs.length > 2 && <div className="text-[10px] text-gray-500">+{evs.length - 2} more</div>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Day agenda: events + tasks due, together */}
+        <div className="lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-gray-200 lg:pl-4 pt-3 lg:pt-0">
+          <div className="font-crt text-lg text-[#243975] mb-2">{selLabel}</div>
+
+          {dayEvents.length === 0 && dayTasks.length === 0 && (
+            <p className="text-sm text-gray-400 mb-3">Nothing scheduled.</p>
+          )}
+
+          <div className="space-y-1.5 mb-3">
+            {dayEvents.map((ev) => (
+              <div key={ev.id} className="group rounded-md border border-[#008080]/30 bg-[#008080]/5 px-2.5 py-1.5">
+                {editId === ev.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <input type="time" value={eTime} onChange={(e) => setETime(e.target.value)}
+                      className="w-24 rounded border border-gray-300 px-1 py-0.5 text-xs" />
+                    <input autoFocus value={eTitle} onChange={(e) => setETitle(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(ev); if (e.key === 'Escape') setEditId(null); }}
+                      className="flex-1 min-w-0 rounded border border-gray-300 px-1.5 py-0.5 text-xs" />
+                    <button onClick={() => commitEdit(ev)} className="text-[#008080]"><CheckCircle2Icon size={15} /></button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-[#006666] w-16 shrink-0">{eventTimeLabel(ev.time)}</span>
+                    <span className="flex-1 min-w-0 text-sm text-gray-800 truncate">{ev.title}</span>
+                    <button onClick={() => startEdit(ev)} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#243975]"><PencilIcon size={13} /></button>
+                    <button onClick={() => onDeleteEvent(ev.id)} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-600"><Trash2Icon size={13} /></button>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {dayTasks.map((t) => (
+              <div key={t.id} className="rounded-md border border-amber-300/60 bg-amber-50 px-2.5 py-1.5 flex items-center gap-2">
+                <FlagIcon size={12} className="text-amber-600 shrink-0" />
+                <span className="flex-1 min-w-0 text-sm text-gray-800 truncate">{t.title}</span>
+                <span className="text-[10px] text-gray-500 shrink-0">{bucketName(t.bucketId)} · due</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Add event */}
+          <div className="flex items-center gap-1.5">
+            <input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)}
+              className="w-24 rounded-md border-2 border-[#008080]/40 px-1.5 py-1.5 text-xs focus:outline-none" />
+            <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') submitAdd(); }}
+              placeholder="Add event…"
+              className="flex-1 min-w-0 rounded-md border-2 border-[#008080]/40 px-2.5 py-1.5 text-sm focus:outline-none focus:border-[#008080]" />
+            <button onClick={submitAdd} disabled={!newTitle.trim()}
+              className="shrink-0 inline-flex items-center justify-center rounded-md bg-[#008080] text-white disabled:opacity-40" style={{ width: 32, height: 32 }}>
+              <PlusIcon size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </MacWindow>
+  );
+}
+
 // Page
 // ---------------------------------------------------------------------------
 
@@ -1040,6 +1232,20 @@ const ConsolePage = () => {
     update((b) => ({ ...b, schedule: (b.schedule ?? []).filter((s) => s.id !== id) }));
   }
 
+  // ── Calendar mutations ──────────────────────────────────────────────────────
+
+  function addCalendarEvent(date: string, title: string, time: string) {
+    update((b) => ({ ...b, calendar: [newCalendarEvent(date, title, time), ...(b.calendar ?? [])] }));
+  }
+
+  function saveCalendarEvent(ev: CalendarEvent) {
+    update((b) => ({ ...b, calendar: (b.calendar ?? []).map((c) => (c.id === ev.id ? ev : c)) }));
+  }
+
+  function deleteCalendarEvent(id: string) {
+    update((b) => ({ ...b, calendar: (b.calendar ?? []).filter((c) => c.id !== id) }));
+  }
+
   // ── Bucket mutations ────────────────────────────────────────────────────────
 
   function addBucket(name: string) {
@@ -1128,6 +1334,14 @@ const ConsolePage = () => {
           onToggle={toggleScheduleDone}
           onSave={saveScheduleItem}
           onDelete={deleteScheduleItem}
+        />
+
+        {/* Calendar — native events + tasks due, on a month grid */}
+        <CalendarPanel
+          board={board}
+          onAdd={addCalendarEvent}
+          onSaveEvent={saveCalendarEvent}
+          onDeleteEvent={deleteCalendarEvent}
         />
 
         {/* Goals */}

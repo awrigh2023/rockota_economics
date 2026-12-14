@@ -92,6 +92,18 @@ export interface ReadingItem {
   finishedAt: string; // YYYY-MM-DD
 }
 
+// A dated calendar event (native to Rockota). Shows alongside tasks in the
+// calendar's day agenda. `time` is "" for all-day, otherwise "HH:MM" (24h).
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time: string; // "" = all-day, else "HH:MM"
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Board {
   version: number;
   buckets: Bucket[];
@@ -99,6 +111,7 @@ export interface Board {
   goals: Goal[];
   schedule: ScheduleItem[];
   reading: ReadingItem[];
+  calendar: CalendarEvent[];
 }
 
 export function newReadingItem(title: string, finishedAt?: string): ReadingItem {
@@ -130,6 +143,32 @@ export function newScheduleItem(time: string, text: string): ScheduleItem {
   };
 }
 
+export function newCalendarEvent(date: string, title: string, time = ''): CalendarEvent {
+  const now = new Date().toISOString();
+  return {
+    id: newId('c'), title: title.trim(), date, time: time.trim(),
+    notes: '', createdAt: now, updatedAt: now,
+  };
+}
+
+/** Sort key (minutes since midnight) for an "HH:MM" time; all-day ("") sinks to top. */
+export function eventMinutes(time: string): number {
+  const m = (time || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return -1; // all-day / untimed first
+  return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+}
+
+/** Pretty 12h label for an "HH:MM" time; "" -> "All day". */
+export function eventTimeLabel(time: string): string {
+  const m = (time || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return 'All day';
+  let h = parseInt(m[1], 10);
+  const min = m[2];
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${min} ${ap}`;
+}
+
 export const SEED_BUCKETS = ['Rockota', 'Libertas', 'Metro Denver EDC', 'Personal'];
 
 export function newId(prefix: string): string {
@@ -144,6 +183,7 @@ export function defaultBoard(): Board {
     goals: [],
     schedule: [],
     reading: [],
+    calendar: [],
   };
 }
 
@@ -218,6 +258,25 @@ function coerceScheduleItem(raw: unknown): ScheduleItem | null {
   };
 }
 
+function coerceCalendarEvent(raw: unknown): CalendarEvent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const title = typeof r.title === 'string' ? r.title : '';
+  const date = typeof r.date === 'string' ? r.date : '';
+  if (!title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const now = new Date().toISOString();
+  const time = typeof r.time === 'string' && /^\d{1,2}:\d{2}$/.test(r.time.trim()) ? r.time.trim() : '';
+  return {
+    id: typeof r.id === 'string' ? r.id : newId('c'),
+    title,
+    date,
+    time,
+    notes: typeof r.notes === 'string' ? r.notes : '',
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : now,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : now,
+  };
+}
+
 function coerceTask(raw: unknown, fallbackBucket: string): Task | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -281,7 +340,11 @@ export function parseBoard(md: string): Board | null {
   const reading: ReadingItem[] = rawReading
     .map((r) => coerceReadingItem(r))
     .filter((r): r is ReadingItem => r !== null);
-  return { version: 2, buckets, tasks, goals, schedule, reading };
+  const rawCalendar = Array.isArray(d.calendar) ? d.calendar : [];
+  const calendar: CalendarEvent[] = rawCalendar
+    .map((c) => coerceCalendarEvent(c))
+    .filter((c): c is CalendarEvent => c !== null);
+  return { version: 2, buckets, tasks, goals, schedule, reading, calendar };
 }
 
 /** Render a Board back to board.md markdown (json block is canonical). */
