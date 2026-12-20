@@ -98,7 +98,8 @@ export interface CalendarEvent {
   id: string;
   title: string;
   date: string; // YYYY-MM-DD
-  time: string; // "" = all-day, else "HH:MM"
+  time: string; // "" = all-day, else "HH:MM" (start)
+  endTime: string; // "" = no explicit end (default duration), else "HH:MM"
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -143,10 +144,10 @@ export function newScheduleItem(time: string, text: string): ScheduleItem {
   };
 }
 
-export function newCalendarEvent(date: string, title: string, time = ''): CalendarEvent {
+export function newCalendarEvent(date: string, title: string, time = '', endTime = ''): CalendarEvent {
   const now = new Date().toISOString();
   return {
-    id: newId('c'), title: title.trim(), date, time: time.trim(),
+    id: newId('c'), title: title.trim(), date, time: time.trim(), endTime: endTime.trim(),
     notes: '', createdAt: now, updatedAt: now,
   };
 }
@@ -266,11 +267,13 @@ function coerceCalendarEvent(raw: unknown): CalendarEvent | null {
   if (!title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const now = new Date().toISOString();
   const time = typeof r.time === 'string' && /^\d{1,2}:\d{2}$/.test(r.time.trim()) ? r.time.trim() : '';
+  const endTime = typeof r.endTime === 'string' && /^\d{1,2}:\d{2}$/.test(r.endTime.trim()) ? r.endTime.trim() : '';
   return {
     id: typeof r.id === 'string' ? r.id : newId('c'),
     title,
     date,
     time,
+    endTime,
     notes: typeof r.notes === 'string' ? r.notes : '',
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : now,
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : now,

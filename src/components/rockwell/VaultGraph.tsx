@@ -241,7 +241,7 @@ export default function VaultGraph({ selectedPath, onSelect, refreshKey, token }
     if (charge?.strength) charge.strength(-110);
     const link = fg.d3Force('link');
     if (link?.distance) link.distance(42);
-    fg.d3ReheatSimulation?.();
+    try { fg.d3ReheatSimulation?.(); } catch { /* same lib quirk; safe to skip */ }
   }, [viewMode, graphData]);
 
   useEffect(() => {
@@ -268,7 +268,7 @@ export default function VaultGraph({ selectedPath, onSelect, refreshKey, token }
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fg.d3Force('cluster', clusterForce as any);
-    fg.d3ReheatSimulation();
+    try { fg.d3ReheatSimulation(); } catch { /* three-forcegraph d3ReheatSimulation has a resetCountdown bug in 1.44.x; safe to skip */ }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return () => { graphRef.current?.d3Force('cluster', null as any); };
   }, [graphData]);

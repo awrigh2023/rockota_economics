@@ -29,7 +29,6 @@ import {
 } from '../../lib/localModel';
 import { isOwner, loadBoard, saveBoard, newId, newScheduleItem, scheduleMinutes, HORIZON_LABEL, HORIZONS, STATUS_LABEL, PRIORITY_LABEL, Board, Task, Goal } from '../../lib/console';
 import { vaultSearch, API_URL } from '../../lib/vault-api';
-import { loadQuotes, VaultQuote } from '../../lib/quotes';
 import {
   listChats, loadChat, saveChat, renameChat, archiveChat as archiveChatStore,
   newChatId, autoTitle, ChatMeta, Chat,
@@ -80,8 +79,8 @@ function RockwellOrb({ size = 26, state = 'idle' }: { size?: number; state?: 'id
           <circle cx="12" cy="12" r="2.1" fill={GOLD} stroke="none" />
         </svg>
       ) : (
-        <img src="/rockwell_icon.svg" alt="Rockwell" width={size} height={size} draggable={false}
-          onError={() => setErr(true)} className="rounded-full relative" style={{ display: 'block' }} />
+        <img src="/brand/rockwell_R_dark.svg" alt="Rockwell" width={size} height={size} draggable={false}
+          onError={() => setErr(true)} className="rounded-full relative object-contain" style={{ display: 'block' }} />
       )}
     </span>
   );
@@ -235,8 +234,6 @@ export default function RockwellDock() {
   // Vault grounding: search the vault each turn and feed matches to the model.
   const [ground, setGround] = useState<boolean>(() => localStorage.getItem('rw_vault_ctx') !== '0');
   const [grounding, setGrounding] = useState<string | null>(null);
-  const [quotes, setQuotes] = useState<VaultQuote[]>([]);
-  const [quoteIdx, setQuoteIdx] = useState(0);
   const allowWrites = true; // always on; writes are still gated by propose-before-write in the bridge.
   const abortRefs = useRef<Record<string, AbortController>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -334,14 +331,6 @@ export default function RockwellDock() {
     if (open && owner && token) listChats(token).then(setChats).catch(() => setChats([]));
   }, [open, owner, token]);
 
-  // Pull a few quotes from the vault to sprinkle at the top of the dock.
-  useEffect(() => {
-    if (open && owner && token && quotes.length === 0) {
-      loadQuotes(token).then((qs) => {
-        if (qs.length) { setQuotes(qs); setQuoteIdx(Math.floor(Math.random() * qs.length)); }
-      }).catch(() => { /* no quotes — no strip */ });
-    }
-  }, [open, owner, token, quotes.length]);
 
   // Restore the active chat's messages on open (sessions aren't kept across reloads).
   useEffect(() => {
@@ -387,7 +376,6 @@ export default function RockwellDock() {
   const activeGoalFull = activeGoal ? board?.goals?.find((g) => g.id === activeGoal.id) ?? null : null;
   const runningCount = Object.values(sessions).filter((s) => s.streaming).length;
   const unreadCount = Object.values(unread).filter(Boolean).length;
-  const quote = quotes.length ? quotes[quoteIdx % quotes.length] : null;
   const patchSession = (id: string, up: (s: ChatSession) => ChatSession) =>
     setSessions((prev) => ({ ...prev, [id]: up(prev[id] || { messages: [], streaming: false }) }));
 
@@ -1502,17 +1490,6 @@ export default function RockwellDock() {
         )}
       </div>
 
-      {/* Vault quote strip (click to shuffle) */}
-      {quote && (
-        <button
-          onClick={() => quotes.length > 1 && setQuoteIdx((i) => (i + 1 + Math.floor(Math.random() * (quotes.length - 1))) % quotes.length)}
-          title={quotes.length > 1 ? 'Another quote' : undefined}
-          className="w-full px-4 py-1.5 text-[11px] italic text-center leading-snug"
-          style={{ color: '#b8992e', background: PANEL, borderBottom: `1px solid ${GOLD}14` }}
-        >
-          “{quote.text}”{quote.author ? ` — ${quote.author}` : ''}
-        </button>
-      )}
 
       {/* Body: optional chat sidebar (fullscreen) + main column */}
       <div className="flex-1 flex min-h-0">

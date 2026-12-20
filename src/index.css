@@ -125,6 +125,27 @@
 }
 .mac-progress--done > span { background-color: var(--mac-navy); }
 
+/* FullCalendar — Rockota brand theming (teal/navy, app font) */
+.rw-cal {
+  --fc-border-color: #eef1f4;
+  --fc-button-bg-color: #243975;
+  --fc-button-border-color: #243975;
+  --fc-button-hover-bg-color: #1c2e5e;
+  --fc-button-hover-border-color: #1c2e5e;
+  --fc-button-active-bg-color: #1c2e5e;
+  --fc-button-active-border-color: #1c2e5e;
+  --fc-today-bg-color: rgba(0,128,128,0.06);
+  --fc-now-indicator-color: #008080;
+  --fc-page-bg-color: #ffffff;
+}
+.rw-cal .fc { font-family: inherit; font-size: 13px; }
+.rw-cal .fc .fc-toolbar-title { font-size: 1.05rem; font-weight: 600; color: #243975; }
+.rw-cal .fc .fc-button { font-size: 12px; font-weight: 500; text-transform: capitalize; box-shadow: none; }
+.rw-cal .fc .fc-col-header-cell-cushion,
+.rw-cal .fc .fc-timegrid-axis-cushion,
+.rw-cal .fc .fc-daygrid-day-number { color: #6b7280; text-decoration: none; }
+.rw-cal .fc .fc-event { border-radius: 6px; font-size: 12px; padding: 1px 3px; cursor: pointer; }
+
 /* Retro card — a small beveled tile */
 .mac-card {
   background: #fff;

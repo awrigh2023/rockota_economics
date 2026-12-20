@@ -2,7 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
-import AboutPage from './pages/AboutPage';
+import HomeIndex from './pages/HomeIndex';
 import LibraryPage from './pages/LibraryPage';
 import ResearchPage from './pages/ResearchPage';
 import LoginPage from './pages/LoginPage';
@@ -12,12 +12,17 @@ import UtilDetailPage from './pages/UtilDetailPage';
 import RockwellPage from './pages/RockwellPage';
 import DeckPage from './pages/DeckPage';
 import ConsolePage from './pages/ConsolePage';
+import MobilePage from './pages/MobilePage';
 export function AppRouter() {
   return <AuthProvider>
       <BrowserRouter>
         <Routes>
+          {/* Full-screen mobile PWA surface — no desktop chrome */}
+          <Route element={<ProtectedRoute />}>
+            <Route path="/m" element={<MobilePage />} />
+          </Route>
           <Route path="/" element={<Layout />}>
-            <Route index element={<AboutPage />} />
+            <Route index element={<HomeIndex />} />
             <Route path="research" element={<ResearchPage />} />
 
             <Route path="utils" element={<UtilsPage />} />
