@@ -17,7 +17,7 @@ const AboutPage = () => {
             research economist, or just trying to understand how our world works, Rockota can help.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
-            <Link to="/utils" className="px-6 py-3 rounded-lg font-medium text-sm bg-[#008080] text-white hover:bg-[#006666] transition-colors">
+            <Link to="/data" className="px-6 py-3 rounded-lg font-medium text-sm bg-[#008080] text-white hover:bg-[#006666] transition-colors">
               Explore the data
             </Link>
             <Link to="/login" className="px-6 py-3 rounded-lg font-medium text-sm border border-[#243975] text-[#B9C7F0] hover:bg-[#19232F] transition-colors">

@@ -25,7 +25,6 @@ export function AppRouter() {
             <Route index element={<HomeIndex />} />
             <Route path="research" element={<ResearchPage />} />
 
-            <Route path="utils" element={<UtilsPage />} />
             <Route path="library" element={<LibraryPage />} />
             <Route path="library/:deckId" element={<DeckPage />} />
             <Route path="login" element={<LoginPage />} />
@@ -34,6 +33,7 @@ export function AppRouter() {
             {/* Authenticated-only routes */}
             <Route element={<ProtectedRoute />}>
               <Route path="console" element={<ConsolePage />} />
+              <Route path="utils" element={<UtilsPage />} />
               <Route path="data" element={<DataPage />} />
               <Route path="utils/:id" element={<UtilDetailPage />} />
             </Route>
