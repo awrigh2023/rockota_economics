@@ -1,38 +1,18 @@
-// --- React libraries ---
-import { useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import rehypeKatex from 'rehype-katex';
-import 'katex/dist/katex.min.css';
+// Utils — a notebook workspace backed by the user's vault. Notebooks live as
+// .md files under notes/users/{key}/utils/ (the utils/ parent is hidden). The
+// left pane is a file tree; the right pane is the open notebook.
+//
+// Pyodide (CPython in WebAssembly) is bootstrapped once here and shared across
+// every notebook the user opens, so switching notebooks is instant.
 
-// --- shared contexts ---
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getTable, getTablePage } from '../lib/api';
+import { vaultList } from '../lib/vault-api';
+import UtilsTree from '../components/utils/UtilsTree';
+import NotebookEditor from '../components/utils/NotebookEditor';
 
-// --- helpers ---
-import { getTable, getTablePage, listUtils, listTables } from '../lib/api';
-
-// --- code editor ---
-import CodeMirror from '@uiw/react-codemirror';
-import { python } from '@codemirror/lang-python';
-import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
-
-
-// Minimal notebook spike: a typed cell that runs Python via Pyodide (CPython
-// in WebAssembly). `kind` is here from day one so markdown/R/SQL slot in later.
 const PYODIDE_VERSION = 'v0.26.4';
-
-// After a cell runs, grab any matplotlib figures as base64 PNGs.
-const FIG_CAPTURE = `
-import matplotlib.pyplot as _plt, io as _io, base64 as _b64
-_out = []
-for _n in _plt.get_fignums():
-    _buf = _io.BytesIO()
-    _plt.figure(_n).savefig(_buf, format='png', bbox_inches='tight', dpi=100)
-    _out.append(_b64.b64encode(_buf.getvalue()).decode())
-_plt.close('all')
-_out
-`;
 
 // Defines `rk` in Python: `df = await rk.load("util", "code")` pulls a dataset
 // from the Data layer into a pandas DataFrame.
@@ -49,23 +29,32 @@ class _RK:
 rk = _RK()
 `;
 
-interface Cell { id: string; kind: 'python' | 'markdown'; source: string; output: string; images: string[]; running: boolean; }
-
 export default function UtilsPage() {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const pyodideRef = useRef<any>(null);
   const { token } = useAuth();
   const tokenRef = useRef(token);
   useEffect(() => { tokenRef.current = token; }, [token]);
-  const [ready, setReady] = useState(false);
-  const [cells, setCells] = useState<Cell[]>([
-    {
-      id: 'c1', kind: 'python',
-      source: 'import numpy as np\nimport matplotlib.pyplot as plt\nx = np.linspace(0, 10, 100)\nplt.plot(x, np.sin(x))\nplt.title("hello from Pyodide")',
-      output: '', images: [], running: false,
-    },
-  ]);
 
+  const [ready, setReady] = useState(false);
+  const [py, setPy] = useState<unknown>(null);
+
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [utilsRoot, setUtilsRoot] = useState<string | null>(null);
+
+  // Resolve the user's utils/ root from their private vault paths. Falls back
+  // to the single-user default that mirrors the backend (ROCKOTA_VAULT_USER_KEY).
+  useEffect(() => {
+    if (!token) return;
+    vaultList(token)
+      .then((j) => {
+        const priv = (j.files || []).map((f) => f.path).find((p) => /^notes\/users\/[^/]+\//.test(p));
+        const m = priv?.match(/^(notes\/users\/[^/]+\/)/);
+        setUtilsRoot((m ? m[1] : 'notes/users/andrew/') + 'utils/');
+      })
+      .catch(() => setUtilsRoot('notes/users/andrew/utils/'));
+  }, [token]);
+
+  // Bootstrap Pyodide once.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -80,10 +69,10 @@ export default function UtilsPage() {
           document.head.appendChild(s);
         });
       }
-      const py = await w.loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/` });
-            await py.loadPackage(['numpy', 'matplotlib', 'pandas']);
-      await py.runPythonAsync("import matplotlib; matplotlib.use('AGG')");
-      py.registerJsModule('_rkjs', {
+      const pyodide = await w.loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/` });
+      await pyodide.loadPackage(['numpy', 'matplotlib', 'pandas']);
+      await pyodide.runPythonAsync("import matplotlib; matplotlib.use('AGG')");
+      pyodide.registerJsModule('_rkjs', {
         fetchTable: async (util: string, code: string) => {
           const tok = tokenRef.current;
           if (!tok) throw new Error('Not signed in');
@@ -96,149 +85,44 @@ export default function UtilsPage() {
           return JSON.stringify(rows);
         },
       });
-      await py.runPythonAsync(RK_SETUP);
-      if (!cancelled) { pyodideRef.current = py; setReady(true); }
+      await pyodide.runPythonAsync(RK_SETUP);
+      if (!cancelled) { setPy(pyodide); setReady(true); }
     })();
     return () => { cancelled = true; };
   }, []);
 
-  const runCell = async (id: string) => {
-    const py = pyodideRef.current;
-    const cell = cells.find((c) => c.id === id);
-    if (!py || !cell) return;
-    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, running: true } : c)));
-    let out = '';
-    let imgs: string[] = [];
-    try {
-      py.setStdout({ batched: (s: string) => { out += s + '\n'; } });
-      const res = await py.runPythonAsync(cell.source);
-      if (res !== undefined) out += String(res);
-      const figs = await py.runPythonAsync(FIG_CAPTURE);
-      imgs = figs ? figs.toJs() : [];
-    } catch (e) { out = String(e); }
-    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, output: out, images: imgs, running: false } : c)));
-  };
-
-  const newId = () => 'c' + Math.random().toString(36).slice(2, 9);
-  const addCell = (kind: 'python' | 'markdown' = 'python') =>
-    setCells((cs) => [...cs, { id: newId(), kind, source: '', output: '', images: [], running: false }]);
-  const setKind = (id: string, kind: 'python' | 'markdown') =>
-    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, kind } : c)));
-
-  const deleteCell = (id: string) => setCells((cs) => cs.filter((c) => c.id !== id));
-
-  const [hidden, setHidden] = useState<Record<string, boolean>>({});
-  const toggleHidden = (id: string) => setHidden((h) => ({ ...h, [id]: !h[id] }));
-  // Dataset catalog for the "Load a dataset" suggestions.
-  const [catalog, setCatalog] = useState<{ util: string; code: string; title: string }[]>([]);
-  useEffect(() => {
-    if (!token) return;
-    (async () => {
-      try {
-        const utils = await listUtils(token);
-        const res = await Promise.allSettled(utils.map((u) => listTables(token, u.id)));
-        const cat: { util: string; code: string; title: string }[] = [];
-        res.forEach((r, i) => { if (r.status === 'fulfilled') for (const t of r.value) cat.push({ util: utils[i].id, code: t.code, title: t.title || t.code }); });
-        setCatalog(cat);
-      } catch { /* no catalog */ }
-    })();
-  }, [token]);
-
-    // Keep a live ref to the catalog so CodeMirror's completion source always sees the latest.
-  const catalogRef = useRef<{ util: string; code: string; title: string }[]>([]);
-  useEffect(() => { catalogRef.current = catalog; }, [catalog]);
-
-  const updateSource = (id: string, value: string) =>
-    setCells((cs) => cs.map((x) => (x.id === id ? { ...x, source: value } : x)));
-
-  // CodeMirror: Python highlighting + rk.load dataset completion (fires inside "rk.load(").
-  const cmExtensions = useMemo(() => {
-    const rkSource = (ctx: CompletionContext) => {
-      const before = ctx.state.sliceDoc(0, ctx.pos);
-      const m = before.match(/rk\.load\(([^)]*)$/);
-      if (!m) return null;
-      const q = m[1].replace(/["'\s]/g, '').toLowerCase();
-      const options = catalogRef.current
-        .filter((d) => `${d.title} ${d.util} ${d.code}`.toLowerCase().includes(q))
-        .slice(0, 50)
-        .map((d) => ({ label: `"${d.util}", "${d.code}"`, detail: d.title, apply: `"${d.util}", "${d.code}"` }));
-      return { from: ctx.pos - m[1].length, options, filter: false };
-    };
-    return [python(), autocompletion({ override: [rkSource] })];
-  }, []);
   return (
-    <div className="w-full min-h-[calc(100vh-73px)] bg-[#0C1118] text-[#E8EEF4]">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <h1 className="text-3xl font-bold mb-1">Utils</h1>
-        <p className="text-[#9FB0C0] mb-8">{ready ? 'Python ready.' : 'Loading Python…'}</p>
-        <style>{`.util-md h1{font-size:1.3em;font-weight:700;margin:.4em 0}.util-md h2{font-size:1.15em;font-weight:700;margin:.4em 0}.util-md h3{font-weight:700;margin:.3em 0}.util-md p{margin:.4em 0}.util-md ul,.util-md ol{margin:.4em 0;padding-left:1.4em}.util-md ul{list-style:disc}.util-md ol{list-style:decimal}.util-md code{background:rgba(255,255,255,.08);padding:0 4px;border-radius:4px;font-size:.92em}.util-md a{color:#2DB9B9;text-decoration:underline}.util-md blockquote{border-left:3px solid #2DB9B9;padding-left:.8em;color:#9FB0C0;margin:.4em 0}`}</style>                {cells.map((c) => (
-          <div key={c.id} className="rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden">
-            
-            {!(c.kind === 'markdown' && hidden[c.id]) && (
-              <CodeMirror
-                value={c.source}
-                onChange={(v) => updateSource(c.id, v)}
-                extensions={c.kind === 'python' ? cmExtensions : []}
-                theme="dark"
-                basicSetup={{ lineNumbers: c.kind === 'python', foldGutter: false, highlightActiveLine: false }}
-                className="text-sm"
-              />
-            )}
-            {c.kind === 'markdown' && c.source.trim() && (
-              <div className="util-md border-t border-[#223041] px-4 py-3 text-sm text-[#C7D3DF]">
-                <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{c.source}</ReactMarkdown>              </div>
-            )}
-
-
-            <div className="flex items-center justify-between border-t border-[#223041] px-4 py-2">
-              <div className="flex items-center gap-3">
-                <select
-                  value={c.kind}
-                  onChange={(e) => setKind(c.id, e.target.value as 'python' | 'markdown')}
-                  className="text-xs bg-[#101826] border border-[#223041] rounded px-1.5 py-1 text-[#9FB0C0] outline-none"
-                >
-                  <option value="python">Code</option>
-                  <option value="markdown">Text</option>
-                </select>
-                {c.kind === 'markdown' && (
-                  <button onClick={() => toggleHidden(c.id)} className="text-xs text-[#6A7888] hover:text-white transition-colors">{hidden[c.id] ? 'Edit' : 'Hide editor'}</button>
-                )}
-                <button onClick={() => deleteCell(c.id)} className="text-xs text-[#6A7888] hover:text-[#E24B4A] transition-colors">Delete</button>              </div>
-              {c.kind === 'python' && (
-                <button
-                  onClick={() => runCell(c.id)}
-                  disabled={!ready || c.running}
-                  className="text-xs px-3 py-1.5 rounded-md bg-[#008080] text-white hover:bg-[#006666] disabled:opacity-50"
-                >
-                  {c.running ? 'Running…' : 'Run'}
-                </button>
-              )}
+    <div className="w-full min-h-[calc(100vh-73px)] bg-[#0C1118] text-[#E8EEF4] flex">
+      <div className="w-64 shrink-0">
+        {utilsRoot && (
+          <UtilsTree
+            token={token}
+            utilsRoot={utilsRoot}
+            selectedPath={selectedPath}
+            onSelect={setSelectedPath}
+            refreshKey={refreshKey}
+            onRequestRefresh={() => setRefreshKey((k) => k + 1)}
+            onDeleted={(p) => { if (p === selectedPath) setSelectedPath(null); }}
+          />
+        )}
+      </div>
+      <div className="flex-1 min-w-0 overflow-y-auto">
+        <div className="max-w-4xl mx-auto px-6 lg:px-8 py-10">
+          {selectedPath ? (
+            <NotebookEditor
+              key={selectedPath}
+              path={selectedPath}
+              token={token}
+              py={py}
+              ready={ready}
+              onSaved={() => setRefreshKey((k) => k + 1)}
+            />
+          ) : (
+            <div className="text-[#6A7888] mt-20 text-center">
+              <p className="text-lg mb-1">No notebook open</p>
+              <p className="text-sm">Pick one from the tree, or create a new notebook with +.</p>
             </div>
-
-
-            {c.output && (
-              <pre className="text-sm font-mono text-[#9FB0C0] border-t border-[#223041] p-4 whitespace-pre-wrap">{c.output}</pre>
-            )}
-            {c.images.map((img, i) => (
-              <img key={i} src={`data:image/png;base64,${img}`} alt="plot" className="block w-full border-t border-[#223041] bg-white" />
-            ))}
-          </div>
-
-
-              ))}
-               <div className="flex gap-3">
-          <button
-            onClick={() => addCell('python')}
-            className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
-          >
-            + Code
-          </button>
-          <button
-            onClick={() => addCell('markdown')}
-            className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
-          >
-            + Text
-          </button>
+          )}
         </div>
       </div>
     </div>

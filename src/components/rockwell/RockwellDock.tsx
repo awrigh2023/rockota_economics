@@ -29,6 +29,7 @@ import {
 } from '../../lib/localModel';
 import { isOwner, loadBoard, saveBoard, newId, newScheduleItem, scheduleMinutes, HORIZON_LABEL, HORIZONS, STATUS_LABEL, PRIORITY_LABEL, Board, Task, Goal } from '../../lib/console';
 import { vaultSearch, API_URL } from '../../lib/vault-api';
+import { useRockwell } from '../../context/RockwellContext';
 import {
   listChats, loadChat, saveChat, renameChat, archiveChat as archiveChatStore,
   newChatId, autoTitle, ChatMeta, Chat,
@@ -42,7 +43,7 @@ const GOLD = '#008080';
 
 const PERSONA =
   'You are Rockwell, the assistant built into the Rockota web application (a ' +
-  'browser app for economics). You are NOT a terminal, coding, or file-system ' +
+  'browser app for economics). You are NOT a terminal, or file-system ' +
   'agent: you have no working directory, no shell, no local files, and no external ' +
   'connectors. Never mention or speculate about sessions, working directories, ' +
   'connectors, OAuth, or "Claude Code" — none of that applies to you. Your only ' +
@@ -50,7 +51,11 @@ const PERSONA =
   'context in this conversation. When vault notes are provided, answer from them and ' +
   'cite the note path. If a question is about the user\'s notes but no vault notes ' +
   'were provided, say you did not find a matching note — do NOT claim you lack file ' +
-  'access. You do positive economics: describe what the data shows and why, ' +
+  'access. The user works in Rockota notebooks — Python cells that run in the browser ' +
+  '(Pyodide) with pandas, numpy and matplotlib, where `df = await rk.load(util, code)` ' +
+  'loads a dataset as a DataFrame. When a notebook and datasets are listed in context, ' +
+  'you may write Python for that notebook and reference the datasets by their util/code. ' +
+  'You do positive economics: describe what the data shows and why, ' + 
   'mechanistically, without value judgments or recommendations. ' +
   'BE BRIEF: lead with the answer in the first sentence, then only the essential detail. ' +
   'Prefer a few tight bullets over long paragraphs; skip preamble, restating the question, ' +
@@ -188,8 +193,9 @@ export default function RockwellDock() {
   const { user, token } = useAuth();
   const location = useLocation();
   const owner = isOwner(user);
+  const { openNotebook, datasets } = useRockwell();
   const [open, setOpen] = useState<boolean>(() => localStorage.getItem('rw_open') === '1');
-  const [expanded, setExpanded] = useState<boolean>(() => localStorage.getItem('rw_expanded') === '1');
+  const expanded = false; // expanded view removed — dock is chat-only  
   const [fullscreen, setFullscreen] = useState<boolean>(() => localStorage.getItem('rw_fullscreen') === '1');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [isNarrow, setIsNarrow] = useState<boolean>(() => typeof window !== 'undefined' && window.innerWidth < 640);
@@ -705,13 +711,27 @@ export default function RockwellDock() {
       setGrounding(null);
     }
 
-    const taskMsg = taskContextFor(taskOverride ?? taskByChat[chatId] ?? null);
-    const goalMsg = goalContextFor(goalOverride ?? goalByChat[chatId] ?? null);
+    // Util awareness: which notebook is open + which datasets exist.
+    const utilMsgs: LocalMsg[] = [];
+    if (datasets.length) {
+      const list = datasets.map((d) => `- ${d.title} — rk.load("${d.util}", "${d.code}")`).join('\n');
+      utilMsgs.push({ role: 'system', content:
+        'Datasets the user can load in a Rockota notebook with `df = await rk.load(util, code)` ' +
+        '(returns a pandas DataFrame):\n' + list });
+    }
+    if (openNotebook) {
+      utilMsgs.push({ role: 'system', content:
+        `The user currently has the notebook "${openNotebook.title}" open. Its current contents:\n\n` +
+        openNotebook.getCode().slice(0, 4000) });
+    }
+
+    const taskMsg = taskContextFor(taskOverride ?? taskByChat[chatId] ?? null);    const goalMsg = goalContextFor(goalOverride ?? goalByChat[chatId] ?? null);
     const req: LocalMsg[] = [
       { role: 'system', content: PERSONA },
       ...(taskMsg ? [taskMsg] : []),
       ...(goalMsg ? [goalMsg] : []),
       ...(contextMsg ? [contextMsg] : []),
+      ...utilMsgs,
       ...history,
       { role: 'user', content: userContent },
     ];
@@ -1102,28 +1122,10 @@ export default function RockwellDock() {
   const sidebarContent = sidebarTab === 'chats' ? chatListInner : sidebarTab === 'tasks' ? taskListInner : goalListInner;
 
   // Full-screen left rail: its own tab header + the content.
-  const sidebarBody = (
-    <>
-      <div className="flex items-center gap-1 px-2.5 pt-3 pb-2">
-        {(['chats', 'tasks', 'goals'] as const).map((tab) => (
-          <button key={tab} onClick={() => setSidebarTab(tab)}
-            className="flex-1 rounded-md py-1 text-[11px] font-medium capitalize"
-            style={sidebarTab === tab
-              ? { background: GOLD, color: NAVY }
-              : { background: 'transparent', color: 'rgba(0,0,0,0.6)', border: `1px solid ${GOLD}33` }}>
-            {tab}
-          </button>
-        ))}
-        {sidebarTab !== 'chats' && (
-          <button onClick={refreshBoard} title="Refresh from console" className="p-1 rounded-md hover:bg-black/5" style={{ color: 'rgba(0,0,0,0.6)' }}>
-            <RefreshCwIcon size={13} />
-          </button>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto px-2.5 pb-3">
-        {sidebarContent}
-      </div>
-    </>
+   const sidebarBody = (
+    <div className="flex-1 overflow-y-auto px-2.5 pb-3 pt-2">
+      {chatListInner}
+    </div>
   );
 
   // Expanded task dashboard (fullscreen overlay inside the Rockwell window):
@@ -1430,16 +1432,13 @@ export default function RockwellDock() {
         <button onClick={newChat} title="New chat" className="p-1.5 rounded-md hover:bg-black/5" style={{ color: 'rgba(0,0,0,0.7)' }}>
           <SquarePenIcon size={16} />
         </button>
+
         {!isNarrow && (
-          <>
-            <button onClick={() => { setExpanded((e) => !e); setFullscreen(false); }} title={expanded ? 'Shrink' : 'Expand'} className="p-1.5 rounded-md hover:bg-black/5" style={{ color: 'rgba(0,0,0,0.7)' }}>
-              {expanded ? <Minimize2Icon size={16} /> : <Maximize2Icon size={16} />}
-            </button>
-            <button onClick={() => setFullscreen((f) => !f)} title={fullscreen ? 'Exit full screen' : 'Full screen'} className="p-1.5 rounded-md hover:bg-black/5" style={{ color: fullscreen ? GOLD : 'rgba(0,0,0,0.7)' }}>
-              {fullscreen ? <MinimizeIcon size={16} /> : <MaximizeIcon size={16} />}
-            </button>
-          </>
+          <button onClick={() => setFullscreen((f) => !f)} title={fullscreen ? 'Exit full screen' : 'Full screen'} className="p-1.5 rounded-md hover:bg-black/5" style={{ color: fullscreen ? GOLD : 'rgba(0,0,0,0.7)' }}>
+            {fullscreen ? <MinimizeIcon size={16} /> : <MaximizeIcon size={16} />}
+          </button>
         )}
+
         <button onClick={() => setOpen(false)} title="Minimize" className="p-1.5 rounded-md hover:bg-black/5" style={{ color: 'rgba(0,0,0,0.7)' }}>
           <XIcon size={16} />
         </button>
@@ -1505,8 +1504,6 @@ export default function RockwellDock() {
           {([
             { key: 'chat', label: 'Chat' },
             { key: 'chats', label: 'Chats' },
-            { key: 'tasks', label: 'Tasks' },
-            { key: 'goals', label: 'Goals' },
           ] as const).map((seg) => {
             const active = seg.key === 'chat' ? !showChats : (showChats && sidebarTab === seg.key);
             return (

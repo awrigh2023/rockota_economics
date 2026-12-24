@@ -1,0 +1,278 @@
+// --- react libraries ---
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+// --- helpers ---
+import { listUtils, listTables } from '../../lib/api';
+import { vaultRead, vaultWrite } from '../../lib/vault-api';
+import {
+  Cell, parseNotebook, serializeNotebook, emptyCell, notebookTitle,
+} from '../../lib/notebook';
+import { useRockwell } from '../../context/RockwellContext';
+
+// --- code editor ---
+import CodeMirror from '@uiw/react-codemirror';
+import { python } from '@codemirror/lang-python';
+import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
+
+// --- markdown rendering ---
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
+
+// After a cell runs, grab any matplotlib figures as base64 PNGs.
+const FIG_CAPTURE = `
+import matplotlib.pyplot as _plt, io as _io, base64 as _b64
+_out = []
+for _n in _plt.get_fignums():
+    _buf = _io.BytesIO()
+    _plt.figure(_n).savefig(_buf, format='png', bbox_inches='tight', dpi=100)
+    _out.append(_b64.b64encode(_buf.getvalue()).decode())
+_plt.close('all')
+_out
+`;
+
+interface NotebookEditorProps {
+  path: string;
+  token: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  py: any;
+  ready: boolean;
+  onSaved?: () => void;
+}
+
+export default function NotebookEditor({ path, token, py, ready, onSaved }: NotebookEditorProps) {
+  const [cells, setCells] = useState<Cell[]>([]);
+  const [hidden, setHidden] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const { setOpenNotebook, setDatasets } = useRockwell();
+
+  // Keep a live ref to cells so the registered getCode() always serializes the latest.
+  const cellsRef = useRef<Cell[]>([]);
+  useEffect(() => { cellsRef.current = cells; }, [cells]);
+
+  // Register this notebook with the Rockwell dock while it's open.
+  useEffect(() => {
+    setOpenNotebook({
+      path,
+      title: notebookTitle(path),
+      getCode: () => serializeNotebook(cellsRef.current),
+      insertCode: (code: string) => setCells((cs) => [...cs, { ...emptyCell('python'), source: code }]),
+    });
+    return () => setOpenNotebook(null);
+  }, [path, setOpenNotebook]);
+
+  // Load + parse the notebook whenever the path changes.
+
+  // Load + parse the notebook whenever the path changes.
+  useEffect(() => {
+    let abort = false;
+    setLoading(true);
+    setLoadError(null);
+    setHidden({});
+    vaultRead(path, token)
+      .then((doc) => {
+        if (abort) return;
+        setCells(parseNotebook(doc.content || ''));
+        setDirty(false);
+      })
+      .catch((e) => { if (!abort) setLoadError(String(e)); })
+      .finally(() => { if (!abort) setLoading(false); });
+    return () => { abort = true; };
+  }, [path, token]);
+
+  // --- dataset catalog for rk.load(...) completion ---
+  const [catalog, setCatalog] = useState<{ util: string; code: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!token) return;
+    (async () => {
+      try {
+        const utils = await listUtils(token);
+        const res = await Promise.allSettled(utils.map((u) => listTables(token, u.id)));
+        const cat: { util: string; code: string; title: string }[] = [];
+        res.forEach((r, i) => { if (r.status === 'fulfilled') for (const t of r.value) cat.push({ util: utils[i].id, code: t.code, title: t.title || t.code }); });
+        setCatalog(cat);
+        setDatasets(cat);
+      } catch { /* no catalog */ }
+    })();
+  }, [token]);
+
+  const catalogRef = useRef<{ util: string; code: string; title: string }[]>([]);
+  useEffect(() => { catalogRef.current = catalog; }, [catalog]);
+
+  // --- cell mutations (all flag the notebook dirty) ---
+  const updateSource = (id: string, value: string) => {
+    setCells((cs) => cs.map((x) => (x.id === id ? { ...x, source: value } : x)));
+    setDirty(true);
+  };
+  const setKind = (id: string, kind: 'python' | 'markdown') => {
+    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, kind } : c)));
+    setDirty(true);
+  };
+  const addCell = (kind: 'python' | 'markdown' = 'python') => {
+    setCells((cs) => [...cs, emptyCell(kind)]);
+    setDirty(true);
+  };
+  const deleteCell = (id: string) => {
+    setCells((cs) => cs.filter((c) => c.id !== id));
+    setDirty(true);
+  };
+  const toggleHidden = (id: string) => setHidden((h) => ({ ...h, [id]: !h[id] }));
+
+  // CodeMirror: Python highlighting + rk.load dataset completion.
+  const cmExtensions = useMemo(() => {
+    const rkSource = (ctx: CompletionContext) => {
+      const before = ctx.state.sliceDoc(0, ctx.pos);
+      const m = before.match(/rk\.load\(([^)]*)$/);
+      if (!m) return null;
+      const q = m[1].replace(/["'\s]/g, '').toLowerCase();
+      const options = catalogRef.current
+        .filter((d) => `${d.title} ${d.util} ${d.code}`.toLowerCase().includes(q))
+        .slice(0, 50)
+        .map((d) => ({ label: `"${d.util}", "${d.code}"`, detail: d.title, apply: `"${d.util}", "${d.code}"` }));
+      return { from: ctx.pos - m[1].length, options, filter: false };
+    };
+    return [python(), autocompletion({ override: [rkSource] })];
+  }, []);
+
+  const runCell = async (id: string) => {
+    const cell = cells.find((c) => c.id === id);
+    if (!py || !cell) return;
+    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, running: true } : c)));
+    let out = '';
+    let imgs: string[] = [];
+    try {
+      py.setStdout({ batched: (s: string) => { out += s + '\n'; } });
+      const res = await py.runPythonAsync(cell.source);
+      if (res !== undefined) out += String(res);
+      const figs = await py.runPythonAsync(FIG_CAPTURE);
+      imgs = figs ? figs.toJs() : [];
+    } catch (e) { out = String(e); }
+    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, output: out, images: imgs, running: false } : c)));
+  };
+
+  const save = async () => {
+    if (!token || saving) return;
+    setSaving(true);
+    try {
+      await vaultWrite(path, serializeNotebook(cells), token);
+      setDirty(false);
+      onSaved?.();
+    } catch (e) {
+      alert('Save failed: ' + String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Cmd/Ctrl+S to save.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cells, token, saving]);
+
+  if (loading) return <div className="p-8 text-[#9FB0C0]">Loading notebook…</div>;
+  if (loadError) return <div className="p-8 text-[#E24B4A]">Could not open: {loadError}</div>;
+
+  return (
+    <div className="w-full">
+      <style>{`.util-md h1{font-size:1.3em;font-weight:700;margin:.4em 0}.util-md h2{font-size:1.15em;font-weight:700;margin:.4em 0}.util-md h3{font-weight:700;margin:.3em 0}.util-md p{margin:.4em 0}.util-md ul,.util-md ol{margin:.4em 0;padding-left:1.4em}.util-md ul{list-style:disc}.util-md ol{list-style:decimal}.util-md code{background:rgba(255,255,255,.08);padding:0 4px;border-radius:4px;font-size:.92em}.util-md a{color:#2DB9B9;text-decoration:underline}.util-md blockquote{border-left:3px solid #2DB9B9;padding-left:.8em;color:#9FB0C0;margin:.4em 0}`}</style>
+
+      <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold">{notebookTitle(path)}</h1>
+          <span className="text-xs text-[#6A7888]">{ready ? 'Python ready' : 'Loading Python…'}</span>
+        </div>
+        <div className="flex items-center gap-3">
+          {dirty && <span className="text-xs text-[#C9A227]">Unsaved</span>}
+          <button
+            onClick={save}
+            disabled={!dirty || saving}
+            className="text-xs px-3 py-1.5 rounded-md bg-[#008080] text-white hover:bg-[#006666] disabled:opacity-40"
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+
+      {cells.map((c) => (
+        <div key={c.id} className="rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden">
+          {!(c.kind === 'markdown' && hidden[c.id]) && (
+            <CodeMirror
+              value={c.source}
+              onChange={(v) => updateSource(c.id, v)}
+              extensions={c.kind === 'python' ? cmExtensions : []}
+              theme="dark"
+              basicSetup={{ lineNumbers: c.kind === 'python', foldGutter: false, highlightActiveLine: false }}
+              className="text-sm"
+            />
+          )}
+          {c.kind === 'markdown' && c.source.trim() && (
+            <div className="util-md border-t border-[#223041] px-4 py-3 text-sm text-[#C7D3DF]">
+              <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{c.source}</ReactMarkdown>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between border-t border-[#223041] px-4 py-2">
+            <div className="flex items-center gap-3">
+              <select
+                value={c.kind}
+                onChange={(e) => setKind(c.id, e.target.value as 'python' | 'markdown')}
+                className="text-xs bg-[#101826] border border-[#223041] rounded px-1.5 py-1 text-[#9FB0C0] outline-none"
+              >
+                <option value="python">Code</option>
+                <option value="markdown">Text</option>
+              </select>
+              {c.kind === 'markdown' && (
+                <button onClick={() => toggleHidden(c.id)} className="text-xs text-[#6A7888] hover:text-white transition-colors">{hidden[c.id] ? 'Edit' : 'Hide editor'}</button>
+              )}
+              <button onClick={() => deleteCell(c.id)} className="text-xs text-[#6A7888] hover:text-[#E24B4A] transition-colors">Delete</button>
+            </div>
+            {c.kind === 'python' && (
+              <button
+                onClick={() => runCell(c.id)}
+                disabled={!ready || c.running}
+                className="text-xs px-3 py-1.5 rounded-md bg-[#008080] text-white hover:bg-[#006666] disabled:opacity-50"
+              >
+                {c.running ? 'Running…' : 'Run'}
+              </button>
+            )}
+          </div>
+          {c.output && (
+            <pre className="text-sm font-mono text-[#9FB0C0] border-t border-[#223041] p-4 whitespace-pre-wrap">{c.output}</pre>
+          )}
+          {c.images.map((img, i) => (
+            <img key={i} src={`data:image/png;base64,${img}`} alt="plot" className="block w-full border-t border-[#223041] bg-white" />
+          ))}
+        </div>
+      ))}
+
+      <div className="flex gap-3">
+        <button
+          onClick={() => addCell('python')}
+          className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
+        >
+          + Code
+        </button>
+        <button
+          onClick={() => addCell('markdown')}
+          className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
+        >
+          + Text
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -6,6 +6,7 @@ import { PackageIcon, DatabaseIcon, Menu, X } from 'lucide-react';
 // --- shared components ---
 import UserMenu from './UserMenu';
 import RockwellDock from './rockwell/RockwellDock';
+import { RockwellProvider } from '../context/RockwellContext';
 import { useAuth } from '../context/AuthContext';
 
 // --- primary component ---
@@ -19,8 +20,8 @@ const Layout = () => {
     if (path !== '/' && location.pathname.startsWith(path)) return true;
     return false;
   };
-  return <div className="min-h-screen flex flex-col bg-gray-50">
-      {/* Header */}
+  return <RockwellProvider><div className="min-h-screen flex flex-col bg-gray-50">      
+  {/* Header */}
       <header className="bg-[#101826] border-b border-[#223041] relative z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center relative">
                     <Link to="/" className="flex items-center">
@@ -123,7 +124,7 @@ const Layout = () => {
             </div>
           </div>
         </div>
-      </footer>
-    </div>;
+           </footer>
+    </div></RockwellProvider>;
 };
 export default Layout;
