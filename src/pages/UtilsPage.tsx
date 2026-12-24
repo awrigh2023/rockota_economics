@@ -1,5 +1,10 @@
 // --- React libraries ---
 import { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 
 // --- shared contexts ---
 import { useAuth } from '../context/AuthContext';
@@ -12,9 +17,6 @@ import CodeMirror from '@uiw/react-codemirror';
 import { python } from '@codemirror/lang-python';
 import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
 
-// --- markdown rendering ---
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 
 // Minimal notebook spike: a typed cell that runs Python via Pyodide (CPython
 // in WebAssembly). `kind` is here from day one so markdown/R/SQL slot in later.
@@ -125,6 +127,8 @@ export default function UtilsPage() {
 
   const deleteCell = (id: string) => setCells((cs) => cs.filter((c) => c.id !== id));
 
+  const [hidden, setHidden] = useState<Record<string, boolean>>({});
+  const toggleHidden = (id: string) => setHidden((h) => ({ ...h, [id]: !h[id] }));
   // Dataset catalog for the "Load a dataset" suggestions.
   const [catalog, setCatalog] = useState<{ util: string; code: string; title: string }[]>([]);
   useEffect(() => {
@@ -170,18 +174,19 @@ export default function UtilsPage() {
         <style>{`.util-md h1{font-size:1.3em;font-weight:700;margin:.4em 0}.util-md h2{font-size:1.15em;font-weight:700;margin:.4em 0}.util-md h3{font-weight:700;margin:.3em 0}.util-md p{margin:.4em 0}.util-md ul,.util-md ol{margin:.4em 0;padding-left:1.4em}.util-md ul{list-style:disc}.util-md ol{list-style:decimal}.util-md code{background:rgba(255,255,255,.08);padding:0 4px;border-radius:4px;font-size:.92em}.util-md a{color:#2DB9B9;text-decoration:underline}.util-md blockquote{border-left:3px solid #2DB9B9;padding-left:.8em;color:#9FB0C0;margin:.4em 0}`}</style>                {cells.map((c) => (
           <div key={c.id} className="rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden">
             
-            <CodeMirror
-              value={c.source}
-              onChange={(v) => updateSource(c.id, v)}
-              extensions={c.kind === 'python' ? cmExtensions : []}
-              theme="dark"
-              basicSetup={{ lineNumbers: c.kind === 'python', foldGutter: false, highlightActiveLine: false }}
-              className="text-sm"
-            />
+            {!(c.kind === 'markdown' && hidden[c.id]) && (
+              <CodeMirror
+                value={c.source}
+                onChange={(v) => updateSource(c.id, v)}
+                extensions={c.kind === 'python' ? cmExtensions : []}
+                theme="dark"
+                basicSetup={{ lineNumbers: c.kind === 'python', foldGutter: false, highlightActiveLine: false }}
+                className="text-sm"
+              />
+            )}
             {c.kind === 'markdown' && c.source.trim() && (
               <div className="util-md border-t border-[#223041] px-4 py-3 text-sm text-[#C7D3DF]">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{c.source}</ReactMarkdown>
-              </div>
+                <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{c.source}</ReactMarkdown>              </div>
             )}
 
 
@@ -195,8 +200,10 @@ export default function UtilsPage() {
                   <option value="python">Code</option>
                   <option value="markdown">Text</option>
                 </select>
-                <button onClick={() => deleteCell(c.id)} className="text-xs text-[#6A7888] hover:text-[#E24B4A] transition-colors">Delete</button>
-              </div>
+                {c.kind === 'markdown' && (
+                  <button onClick={() => toggleHidden(c.id)} className="text-xs text-[#6A7888] hover:text-white transition-colors">{hidden[c.id] ? 'Edit' : 'Hide editor'}</button>
+                )}
+                <button onClick={() => deleteCell(c.id)} className="text-xs text-[#6A7888] hover:text-[#E24B4A] transition-colors">Delete</button>              </div>
               {c.kind === 'python' && (
                 <button
                   onClick={() => runCell(c.id)}
