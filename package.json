@@ -10,11 +10,14 @@
     "preview": "npx vite preview"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/lang-python": "^6.2.1",
     "@fullcalendar/core": "^6.1.15",
     "@fullcalendar/daygrid": "^6.1.15",
     "@fullcalendar/interaction": "^6.1.15",
     "@fullcalendar/react": "^6.1.15",
     "@fullcalendar/timegrid": "^6.1.15",
+    "@uiw/react-codemirror": "^4.25.15",
     "@uiw/react-md-editor": "^4.0.4",
     "function-plot": "^1.25.1",
     "js-yaml": "^4.1.0",
