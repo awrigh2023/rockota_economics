@@ -14,7 +14,7 @@ export interface OpenNotebook {
   path: string;
   title: string;
   getCode: () => string;              // current notebook, serialized to markdown
-  insertCode: (code: string) => void; // append a code cell (used in phase 4)
+   insertCell: (kind: 'python' | 'markdown', source: string) => void; // append a cell
 }
 
 interface RockwellContextValue {

@@ -62,8 +62,7 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
       path,
       title: notebookTitle(path),
       getCode: () => serializeNotebook(cellsRef.current),
-      insertCode: (code: string) => setCells((cs) => [...cs, { ...emptyCell('python'), source: code }]),
-    });
+      insertCell: (kind, source) => setCells((cs) => [...cs, { ...emptyCell(kind), source }]),    });
     return () => setOpenNotebook(null);
   }, [path, setOpenNotebook]);
 

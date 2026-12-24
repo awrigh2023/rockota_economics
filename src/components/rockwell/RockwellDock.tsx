@@ -60,6 +60,10 @@ const PERSONA =
   'BE BRIEF: lead with the answer in the first sentence, then only the essential detail. ' +
   'Prefer a few tight bullets over long paragraphs; skip preamble, restating the question, ' +
   'and summaries of what you just said. Only go long if the user explicitly asks for depth. ' +
+  'When the user asks you to add or insert a cell into their open notebook, output the ' +
+  'cell content in a fenced block tagged ```rockwell-python (for code) or ```rockwell-markdown ' +
+  '(for notes) — the app inserts those into the notebook automatically. Use ordinary ```python ' +
+  'fences for code you are only explaining, not inserting. ' +
   'Format replies in markdown.';
 
 type ChatMsg = { role: 'user' | 'assistant'; content: string; sources?: string[] };
@@ -784,6 +788,14 @@ export default function RockwellDock() {
         setRetryText((r) => { const n = { ...r }; delete n[chatId]; return n; });
         const finalMsgs: ChatMsg[] = [...prior, { role: 'user', content: displayText }, { role: 'assistant', content: acc, sources }];
         persistTurn(chatId, finalMsgs);
+        // Insert any cells Rockwell tagged for the open notebook.
+        if (openNotebook) {
+          const re = /```rockwell-(python|markdown)\r?\n([\s\S]*?)```/g;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(acc)) !== null) {
+            openNotebook.insertCell(m[1] === 'markdown' ? 'markdown' : 'python', m[2].replace(/\s+$/, ''));
+          }
+        }
         // Notify if the user isn't currently looking at this chat.
         const notViewing = !openRef.current || activeIdRef.current !== chatId;
         if (notViewing) setUnread((u) => ({ ...u, [chatId]: true }));
