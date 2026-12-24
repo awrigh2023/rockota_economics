@@ -12,6 +12,10 @@ import CodeMirror from '@uiw/react-codemirror';
 import { python } from '@codemirror/lang-python';
 import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
 
+// --- markdown rendering ---
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+
 // Minimal notebook spike: a typed cell that runs Python via Pyodide (CPython
 // in WebAssembly). `kind` is here from day one so markdown/R/SQL slot in later.
 const PYODIDE_VERSION = 'v0.26.4';
@@ -114,8 +118,11 @@ export default function UtilsPage() {
   };
 
   const newId = () => 'c' + Math.random().toString(36).slice(2, 9);
-  const addCell = () =>
-  setCells((cs) => [...cs, { id: newId(), kind: 'python', source: '', output: '', images: [], running: false }]);
+  const addCell = (kind: 'python' | 'markdown' = 'python') =>
+    setCells((cs) => [...cs, { id: newId(), kind, source: '', output: '', images: [], running: false }]);
+  const setKind = (id: string, kind: 'python' | 'markdown') =>
+    setCells((cs) => cs.map((c) => (c.id === id ? { ...c, kind } : c)));
+
   const deleteCell = (id: string) => setCells((cs) => cs.filter((c) => c.id !== id));
 
   // Dataset catalog for the "Load a dataset" suggestions.
@@ -160,32 +167,48 @@ export default function UtilsPage() {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <h1 className="text-3xl font-bold mb-1">Utils</h1>
         <p className="text-[#9FB0C0] mb-8">{ready ? 'Python ready.' : 'Loading Python…'}</p>
-                {cells.map((c) => (
+        <style>{`.util-md h1{font-size:1.3em;font-weight:700;margin:.4em 0}.util-md h2{font-size:1.15em;font-weight:700;margin:.4em 0}.util-md h3{font-weight:700;margin:.3em 0}.util-md p{margin:.4em 0}.util-md ul,.util-md ol{margin:.4em 0;padding-left:1.4em}.util-md ul{list-style:disc}.util-md ol{list-style:decimal}.util-md code{background:rgba(255,255,255,.08);padding:0 4px;border-radius:4px;font-size:.92em}.util-md a{color:#2DB9B9;text-decoration:underline}.util-md blockquote{border-left:3px solid #2DB9B9;padding-left:.8em;color:#9FB0C0;margin:.4em 0}`}</style>                {cells.map((c) => (
           <div key={c.id} className="rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden">
             
             <CodeMirror
               value={c.source}
               onChange={(v) => updateSource(c.id, v)}
-              extensions={cmExtensions}
+              extensions={c.kind === 'python' ? cmExtensions : []}
               theme="dark"
-              basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: false }}
+              basicSetup={{ lineNumbers: c.kind === 'python', foldGutter: false, highlightActiveLine: false }}
               className="text-sm"
             />
+            {c.kind === 'markdown' && c.source.trim() && (
+              <div className="util-md border-t border-[#223041] px-4 py-3 text-sm text-[#C7D3DF]">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{c.source}</ReactMarkdown>
+              </div>
+            )}
 
 
             <div className="flex items-center justify-between border-t border-[#223041] px-4 py-2">
-                <div className="flex items-center gap-3">
-                <span className="text-xs text-[#6A7888]">{c.kind}</span>
+              <div className="flex items-center gap-3">
+                <select
+                  value={c.kind}
+                  onChange={(e) => setKind(c.id, e.target.value as 'python' | 'markdown')}
+                  className="text-xs bg-[#101826] border border-[#223041] rounded px-1.5 py-1 text-[#9FB0C0] outline-none"
+                >
+                  <option value="python">Code</option>
+                  <option value="markdown">Text</option>
+                </select>
                 <button onClick={() => deleteCell(c.id)} className="text-xs text-[#6A7888] hover:text-[#E24B4A] transition-colors">Delete</button>
               </div>
-              <button
-                onClick={() => runCell(c.id)}
-                disabled={!ready || c.running}
-                className="text-xs px-3 py-1.5 rounded-md bg-[#008080] text-white hover:bg-[#006666] disabled:opacity-50"
-              >
-                {c.running ? 'Running…' : 'Run'}
-              </button>
+              {c.kind === 'python' && (
+                <button
+                  onClick={() => runCell(c.id)}
+                  disabled={!ready || c.running}
+                  className="text-xs px-3 py-1.5 rounded-md bg-[#008080] text-white hover:bg-[#006666] disabled:opacity-50"
+                >
+                  {c.running ? 'Running…' : 'Run'}
+                </button>
+              )}
             </div>
+
+
             {c.output && (
               <pre className="text-sm font-mono text-[#9FB0C0] border-t border-[#223041] p-4 whitespace-pre-wrap">{c.output}</pre>
             )}
@@ -193,13 +216,23 @@ export default function UtilsPage() {
               <img key={i} src={`data:image/png;base64,${img}`} alt="plot" className="block w-full border-t border-[#223041] bg-white" />
             ))}
           </div>
+
+
               ))}
-        <button
-          onClick={addCell}
-          className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
-        >
-          + Add cell
-        </button>
+               <div className="flex gap-3">
+          <button
+            onClick={() => addCell('python')}
+            className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
+          >
+            + Code
+          </button>
+          <button
+            onClick={() => addCell('markdown')}
+            className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
+          >
+            + Text
+          </button>
+        </div>
       </div>
     </div>
   );
