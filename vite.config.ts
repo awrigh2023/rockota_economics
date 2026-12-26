@@ -35,6 +35,9 @@ export default defineConfig({
       workbox: {
         // Shell only — keeps the precache small and fast.
         globPatterns: ['**/*.{js,css,html}'],
+        // Main bundle is >2 MiB (CodeMirror + KaTeX + markdown); raise the
+        // precache ceiling so the PWA service-worker build doesn't fail.
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
         // Live data from the backend: network-first so tasks/schedule/calendar are fresh,
         // with a short cache fallback if offline.
