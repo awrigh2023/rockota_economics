@@ -94,8 +94,8 @@ const Layout = () => {
       </main>
 
       {/* Persistent Rockwell assistant — follows the user across every page */}
-      <RockwellDock />
-
+      <div className="nb-dock"><RockwellDock /></div>
+      
       {/* Footer */}
       <footer className="bg-[#101826] border-t border-[#223041] text-[#9FB0C0] py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

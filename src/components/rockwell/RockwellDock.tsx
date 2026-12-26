@@ -64,6 +64,8 @@ const PERSONA =
   'cell content in a fenced block tagged ```rockwell-python (for code) or ```rockwell-markdown ' +
   '(for notes) — the app inserts those into the notebook automatically. Use ordinary ```python ' +
   'fences for code you are only explaining, not inserting. ' +
+  'When you are adding a cell, the tagged block is the whole answer about that code: do NOT ' +
+  'also paste the same code as a plain block or restate it — a short confirmation sentence is enough. ' +
   'Format replies in markdown.';
 
 type ChatMsg = { role: 'user' | 'assistant'; content: string; sources?: string[] };
@@ -93,6 +95,20 @@ function RockwellOrb({ size = 26, state = 'idle' }: { size?: number; state?: 'id
       )}
     </span>
   );
+}
+
+// Cells Rockwell tagged for insertion go into the notebook, not the chat
+// transcript — strip them from the displayed reply (incl. a trailing,
+// still-streaming unclosed block). If that was the whole reply, show a note.
+function stripInsertedCells(text: string): string {
+  const had = /```rockwell-(?:python|markdown)/.test(text);
+  const out = text
+    .replace(/```rockwell-(?:python|markdown)\r?\n[\s\S]*?```/g, '')
+    .replace(/```rockwell-(?:python|markdown)[\s\S]*$/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!out && had) return '_Added to your notebook._';
+  return out;
 }
 
 // Markdown renderers: distinct card for code blocks; +/- coloring for diffs.
@@ -1647,7 +1663,7 @@ export default function RockwellDock() {
                     style={{ maxWidth: 'calc(85% - 2rem)', background: PANEL, color: '#1f2a44', border: `1px solid ${GOLD}1a`, overflowWrap: 'anywhere' }}>
                     <div className="rw-md">
                       {m.content ? (
-                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{m.content}</ReactMarkdown>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{stripInsertedCells(m.content)}</ReactMarkdown>
                       ) : (
                         <span className="italic" style={{ color: 'rgba(0,0,0,0.45)' }}>Thinking…</span>
                       )}

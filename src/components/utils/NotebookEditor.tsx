@@ -62,7 +62,11 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
       path,
       title: notebookTitle(path),
       getCode: () => serializeNotebook(cellsRef.current),
-      insertCell: (kind, source) => setCells((cs) => [...cs, { ...emptyCell(kind), source }]),    });
+      insertCell: (kind, source) => {
+        setCells((cs) => [...cs, { ...emptyCell(kind), source }]);
+        setDirty(true);
+      },
+    });
     return () => setOpenNotebook(null);
   }, [path, setOpenNotebook]);
 
@@ -164,8 +168,26 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
       onSaved?.();
     } catch (e) {
       alert('Save failed: ' + String(e));
-    } finally {
+      } finally {
       setSaving(false);
+    }
+  };
+
+  // Save as PDF: run every code cell for fresh output, then open the print
+  // dialog. The print stylesheet hides editors/controls so only the markdown
+  // and code outputs show. (Choose "Save as PDF" as the destination.)
+  const [printing, setPrinting] = useState(false);
+  const saveAsPdf = async () => {
+    if (!ready || printing) return;
+    setPrinting(true);
+    try {
+      for (const c of cellsRef.current) {
+        if (c.kind === 'python' && c.source.trim()) await runCell(c.id);
+      }
+      await new Promise((r) => setTimeout(r, 200)); // let fresh output paint
+      window.print();
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -188,14 +210,29 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
   return (
     <div className="w-full">
       <style>{`.util-md h1{font-size:1.3em;font-weight:700;margin:.4em 0}.util-md h2{font-size:1.15em;font-weight:700;margin:.4em 0}.util-md h3{font-weight:700;margin:.3em 0}.util-md p{margin:.4em 0}.util-md ul,.util-md ol{margin:.4em 0;padding-left:1.4em}.util-md ul{list-style:disc}.util-md ol{list-style:decimal}.util-md code{background:rgba(255,255,255,.08);padding:0 4px;border-radius:4px;font-size:.92em}.util-md a{color:#2DB9B9;text-decoration:underline}.util-md blockquote{border-left:3px solid #2DB9B9;padding-left:.8em;color:#9FB0C0;margin:.4em 0}`}</style>
+      <style>{`@media print {
+        header, footer, .nb-dock, .nb-tree, .nb-noprint, .nb-cellbar, .nb-addcell, .cm-editor { display: none !important; }
+        body { background: #fff !important; }
+        .nb-cell { border: none !important; background: #fff !important; margin: 0 0 14px !important; }
+        .nb-cell, .nb-cell *, h1 { color: #000 !important; }
+        .nb-cell pre { background: #f6f6f6 !important; color: #111 !important; border: 1px solid #ddd !important; }
+        .util-md a { color: #0645ad !important; }
+        img { max-width: 100% !important; break-inside: avoid; }
+      }`}</style>
 
       <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold">{notebookTitle(path)}</h1>
-          <span className="text-xs text-[#6A7888]">{ready ? 'Python ready' : 'Loading Python…'}</span>
-        </div>
-        <div className="flex items-center gap-3">
+          <span className="text-xs text-[#6A7888] nb-noprint">{ready ? 'Python ready' : 'Loading Python…'}</span>        </div>
+                <div className="flex items-center gap-3 nb-noprint">
           {dirty && <span className="text-xs text-[#C9A227]">Unsaved</span>}
+          <button
+            onClick={saveAsPdf}
+            disabled={!ready || printing}
+            className="text-xs px-3 py-1.5 rounded-md border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 disabled:opacity-40 transition-colors"
+          >
+            {printing ? 'Preparing…' : 'Save as PDF'}
+          </button>
           <button
             onClick={save}
             disabled={!dirty || saving}
@@ -207,8 +244,7 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
       </div>
 
       {cells.map((c) => (
-        <div key={c.id} className="rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden">
-          {!(c.kind === 'markdown' && hidden[c.id]) && (
+        <div key={c.id} className="nb-cell rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden">          {!hidden[c.id] && (
             <CodeMirror
               value={c.source}
               onChange={(v) => updateSource(c.id, v)}
@@ -224,8 +260,7 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-[#223041] px-4 py-2">
-            <div className="flex items-center gap-3">
+          <div className="nb-cellbar flex items-center justify-between border-t border-[#223041] px-4 py-2">            <div className="flex items-center gap-3">
               <select
                 value={c.kind}
                 onChange={(e) => setKind(c.id, e.target.value as 'python' | 'markdown')}
@@ -234,9 +269,7 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
                 <option value="python">Code</option>
                 <option value="markdown">Text</option>
               </select>
-              {c.kind === 'markdown' && (
-                <button onClick={() => toggleHidden(c.id)} className="text-xs text-[#6A7888] hover:text-white transition-colors">{hidden[c.id] ? 'Edit' : 'Hide editor'}</button>
-              )}
+              <button onClick={() => toggleHidden(c.id)} className="text-xs text-[#6A7888] hover:text-white transition-colors">{hidden[c.id] ? 'Edit' : 'Hide editor'}</button>
               <button onClick={() => deleteCell(c.id)} className="text-xs text-[#6A7888] hover:text-[#E24B4A] transition-colors">Delete</button>
             </div>
             {c.kind === 'python' && (
@@ -258,8 +291,7 @@ export default function NotebookEditor({ path, token, py, ready, onSaved }: Note
         </div>
       ))}
 
-      <div className="flex gap-3">
-        <button
+      <div className="nb-addcell flex gap-3">        <button
           onClick={() => addCell('python')}
           className="text-sm px-4 py-2 rounded-lg border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
         >

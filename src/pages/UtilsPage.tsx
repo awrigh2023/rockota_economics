@@ -93,8 +93,8 @@ export default function UtilsPage() {
 
   return (
     <div className="w-full min-h-[calc(100vh-73px)] bg-[#0C1118] text-[#E8EEF4] flex">
-      <div className="w-64 shrink-0">
-        {utilsRoot && (
+      <div className="w-64 shrink-0 nb-tree">
+                {utilsRoot && (
           <UtilsTree
             token={token}
             utilsRoot={utilsRoot}
