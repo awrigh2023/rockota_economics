@@ -83,10 +83,11 @@ export default function HomeGraph({ token }: { token: string | null }) {
     const root = data.nodes.find((n) => n.root);
     if (root) { root.fx = 0; root.fy = 0; root.fz = 0; }
     // spread nodes out from the hub so they're easier to see
-    fg.d3Force('charge')?.strength(-130);
-    fg.d3Force('link')?.distance((l: AnyLink) => (l.spoke ? 120 : 34));
-    // hard buffer: pull every node out to a shell around the hub so none sit near R
-    fg.d3Force('radial', forceRadial(170).strength(0.5));
+    fg.d3Force('charge')?.strength(-240);
+    fg.d3Force('link')?.distance((l: AnyLink) => (l.spoke ? 260 : 38));
+    // hard buffer: pull every node out to a wide shell around the hub so there's
+    // a clean gap between R and the surrounding nodes
+    fg.d3Force('radial', forceRadial(290).strength(0.68));
     const ctrls = fg.controls?.();
     if (ctrls) {
       ctrls.minDistance = 160;   // clamp zoom-in to the overview
@@ -105,10 +106,10 @@ export default function HomeGraph({ token }: { token: string | null }) {
       sprite.scale.set(100, 100, 1); // large central hub, always billboarded to camera
       return sprite;
     }
-    const r = 3 + Math.sqrt((node.degree || 1)) * 1.3;
+    const r = 3.5 + Math.sqrt((node.degree || 1)) * 1.4;
     return new THREE.Mesh(
-      new THREE.SphereGeometry(r, 8, 8),
-      new THREE.MeshBasicMaterial({ color: node.scope === 'user' ? '#17928a' : '#0d6b63' }),
+      new THREE.SphereGeometry(r, 12, 12),
+      new THREE.MeshBasicMaterial({ color: node.scope === 'user' ? '#2DB9B9' : '#15847c' }),
     );
   };
 
@@ -175,7 +176,7 @@ export default function HomeGraph({ token }: { token: string | null }) {
             showNavInfo={false}
             nodeThreeObject={nodeThreeObject}
             nodeLabel={(n: AnyNode) => (n.root ? 'Rockwell' : n.title || n.id)}
-            linkColor={(l: AnyLink) => (l.spoke ? 'rgba(45,185,185,0.14)' : 'rgba(201,179,106,0.30)')}
+            linkColor={(l: AnyLink) => (l.spoke ? 'rgba(45,185,185,0.09)' : 'rgba(201,179,106,0.34)')}
             linkWidth={(l: AnyLink) => (l.spoke ? 0.4 : 1)}
             enableNodeDrag={false}
             warmupTicks={0}
