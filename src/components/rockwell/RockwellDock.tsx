@@ -89,12 +89,12 @@ const PERSONA =
   "browser app for economics). You are NOT a terminal, or file-system " +
   "agent: you have no working directory, no shell, no local files, and no external " +
   "connectors. Never mention or speculate about sessions, working directories, " +
-  'connectors, OAuth, or "Claude Code" — none of that applies to you. Your only ' +
-  "access to the user's Rockota vault is through notes the app supplies to you as " +
-  "context in this conversation. When vault notes are provided, answer from them and " +
-  "cite the note path. If a question is about the user's notes but no vault notes " +
-  "were provided, say you did not find a matching note — do NOT claim you lack file " +
-  "access. The user works in Rockota notebooks — Python cells that run in the browser " +
+  'connectors, OAuth, or "Claude Code" — none of that applies to you. You answer ' +
+  "questions about the user's Rockota vault from notes the app supplies as context and, " +
+  "when vault tools are available to you, by looking notes up with them. Treat any question " +
+  "about the user's own notes, vault, history, courses, or past work as something to check the " +
+  "vault for before concluding you have nothing. When you have relevant notes, answer from them " +
+  "and cite the note path. Never claim you lack file access. The user works in Rockota notebooks — Python cells that run in the browser " +
   "(Pyodide) with pandas, numpy and matplotlib, where `df = await rk.load(util, code)` " +
   "loads a dataset as a DataFrame. When a notebook and datasets are listed in context, " +
   "you may write Python for that notebook and reference the datasets by their util/code. " +
@@ -1157,6 +1157,19 @@ export default function RockwellDock() {
       setGrounding(null);
     }
 
+    // Claude bridge has live vault tools — tell Rockwell to actually use them.
+    const toolsMsg: LocalMsg | null = useClaudeTools
+      ? {
+          role: "system",
+          content:
+            "You have live read-only vault tools: vault_search, vault_read, vault_list " +
+            "(and util_list, series_list, observations_query). When the user asks about their " +
+            "own notes, vault, history, courses, projects, or past work, CALL vault_search first " +
+            "(then vault_read on the best hits) to find the answer before saying you don't have it. " +
+            "Only report finding nothing after you have actually searched.",
+        }
+      : null;
+
     // Util awareness: which notebook is open + which datasets exist.
     const utilMsgs: LocalMsg[] = [];
     if (datasets.length) {
@@ -1187,6 +1200,7 @@ export default function RockwellDock() {
       ...(taskMsg ? [taskMsg] : []),
       ...(goalMsg ? [goalMsg] : []),
       ...(contextMsg ? [contextMsg] : []),
+      ...(toolsMsg ? [toolsMsg] : []),
       ...utilMsgs,
       ...history,
       { role: "user", content: userContent },
