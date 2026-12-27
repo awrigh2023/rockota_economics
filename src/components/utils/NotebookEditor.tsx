@@ -77,8 +77,20 @@ export default function NotebookEditor({
       path,
       title: notebookTitle(path),
       getCode: () => serializeNotebook(cellsRef.current),
-      insertCell: (kind, source) => {
-        setCells((cs) => [...cs, { ...emptyCell(kind), source }]);
+      insertCell: (kind, source, position = "end") => {
+        setCells((cs) => {
+          const cell = { ...emptyCell(kind), source };
+          if (position === "top") return [cell, ...cs];
+          if (position === "before-code") {
+            const i = cs.findIndex((c) => c.kind === "python");
+            if (i >= 0) {
+              const next = [...cs];
+              next.splice(i, 0, cell);
+              return next;
+            }
+          }
+          return [...cs, cell];
+        });
         setDirty(true);
       },
     });
@@ -164,6 +176,17 @@ export default function NotebookEditor({
   };
   const deleteCell = (id: string) => {
     setCells((cs) => cs.filter((c) => c.id !== id));
+    setDirty(true);
+  };
+  const moveCell = (id: string, dir: -1 | 1) => {
+    setCells((cs) => {
+      const i = cs.findIndex((c) => c.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= cs.length) return cs;
+      const next = [...cs];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
     setDirty(true);
   };
   const toggleHidden = (id: string) =>
@@ -371,6 +394,20 @@ export default function NotebookEditor({
                 className="text-xs text-[#6A7888] hover:text-white transition-colors"
               >
                 {hidden[c.id] ? "Edit" : "Hide editor"}
+              </button>
+              <button
+                onClick={() => moveCell(c.id, -1)}
+                title="Move up"
+                className="text-xs text-[#6A7888] hover:text-white transition-colors"
+              >
+                ↑
+              </button>
+              <button
+                onClick={() => moveCell(c.id, 1)}
+                title="Move down"
+                className="text-xs text-[#6A7888] hover:text-white transition-colors"
+              >
+                ↓
               </button>
               <button
                 onClick={() => deleteCell(c.id)}

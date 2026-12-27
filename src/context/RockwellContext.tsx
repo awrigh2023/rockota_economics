@@ -1,7 +1,4 @@
-// Shared context that lets the globally-mounted Rockwell dock see what the user
-// is doing in the app — specifically, which notebook is open and which datasets
-// are available. NotebookEditor registers itself here; RockwellDock reads it.
-
+// --- React libraries ---
 import { createContext, useContext, useState, ReactNode } from 'react';
 
 export interface Dataset {
@@ -14,8 +11,7 @@ export interface OpenNotebook {
   path: string;
   title: string;
   getCode: () => string;              // current notebook, serialized to markdown
-   insertCell: (kind: 'python' | 'markdown', source: string) => void; // append a cell
-}
+  insertCell: (kind: 'python' | 'markdown', source: string, position?: 'end' | 'top' | 'before-code') => void;}
 
 interface RockwellContextValue {
   openNotebook: OpenNotebook | null;
