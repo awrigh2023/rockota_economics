@@ -22,8 +22,6 @@ import {
   XIcon,
   Maximize2Icon,
   Minimize2Icon,
-  MaximizeIcon,
-  MinimizeIcon,
   SquarePenIcon,
   StopCircleIcon,
   RefreshCwIcon,
@@ -356,9 +354,7 @@ export default function RockwellDock() {
     () => localStorage.getItem("rw_open") === "1",
   );
   const expanded = false; // expanded view removed — dock is chat-only
-  const [fullscreen, setFullscreen] = useState<boolean>(
-    () => localStorage.getItem("rw_fullscreen") === "1",
-  );
+  const fullscreen = false; // full-screen removed — dock is chat-only
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [isNarrow, setIsNarrow] = useState<boolean>(
     () => typeof window !== "undefined" && window.innerWidth < 640,
@@ -1010,24 +1006,6 @@ export default function RockwellDock() {
         gref,
       );
     }
-  }
-
-  async function completeTask() {
-    if (!activeId) return;
-    const at = taskByChat[activeId];
-    if (!at) return;
-    await setTaskStatus(at.id, "done");
-    setTaskByChat((prev) => ({ ...prev, [activeId]: null }));
-    patchSession(activeId, (s) => ({
-      ...s,
-      messages: [
-        ...s.messages,
-        {
-          role: "assistant",
-          content: `✓ Marked **${at.title}** complete on your console.`,
-        },
-      ],
-    }));
   }
 
   // PDF reading uses Claude's vision via the bridge; local models can't do it.
@@ -2845,21 +2823,6 @@ export default function RockwellDock() {
           <SquarePenIcon size={16} />
         </button>
 
-        {!isNarrow && (
-          <button
-            onClick={() => setFullscreen((f) => !f)}
-            title={fullscreen ? "Exit full screen" : "Full screen"}
-            className="p-1.5 rounded-md hover:bg-black/5"
-            style={{ color: fullscreen ? GOLD : "rgba(0,0,0,0.7)" }}
-          >
-            {fullscreen ? (
-              <MinimizeIcon size={16} />
-            ) : (
-              <MaximizeIcon size={16} />
-            )}
-          </button>
-        )}
-
         <button
           onClick={() => setOpen(false)}
           title="Minimize"
@@ -3001,42 +2964,7 @@ export default function RockwellDock() {
               })}
             </div>
           )}
-          {activeTask && (
-            <div
-              className="flex items-center gap-2 px-3 py-2 text-[12px]"
-              style={{
-                background: `${GOLD}14`,
-                borderBottom: `1px solid ${GOLD}22`,
-              }}
-            >
-              <span style={{ color: "rgba(0,0,0,0.6)" }}>Working on:</span>
-              <span
-                className="flex-1 min-w-0 truncate font-medium"
-                style={{ color: "#0f2e2e" }}
-                title={activeTask.title}
-              >
-                {activeTask.title}
-              </span>
-              <button
-                onClick={completeTask}
-                className="px-2 py-0.5 rounded-md text-[11px] font-medium inline-flex items-center gap-1"
-                style={{ background: "#4ade80", color: NAVY }}
-              >
-                <CheckIcon size={12} /> Complete
-              </button>
-              <button
-                onClick={() => {
-                  if (activeId)
-                    setTaskByChat((prev) => ({ ...prev, [activeId]: null }));
-                }}
-                title="Unfocus task"
-                className="p-1 rounded hover:bg-black/5"
-                style={{ color: "rgba(0,0,0,0.6)" }}
-              >
-                <XIcon size={13} />
-              </button>
-            </div>
-          )}
+
           {activeGoal && (
             <div
               className="px-3 py-2"
