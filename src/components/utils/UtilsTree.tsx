@@ -1,13 +1,14 @@
 // UtilsTree — a lean file tree scoped to the user's utils/ folder in the vault.
 // The utils/ parent is hidden; the user sees folders + notebooks inside it and
-// can create folders, create/open/delete notebooks. Rename + drag-move are a
-// deliberate follow-up (core-first).
+// can create folders, create/open/delete notebooks, and drag items between
+// folders. Moves are client-side (read → write → delete) since the backend
+// move endpoint doesn't support folders.
 
 import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronRight, ChevronDown, FileText, Folder, FolderPlus, FilePlus, Trash2, RefreshCw,
 } from 'lucide-react';
-import { vaultList, vaultWrite, vaultDelete, VaultFile } from '../../lib/vault-api';
+import { vaultList, vaultRead, vaultWrite, vaultDelete, VaultFile } from '../../lib/vault-api';
 
 const FOLDER_MARKER = '_index.md';
 
@@ -137,12 +138,65 @@ export default function UtilsTree({
     } catch (e) { alert('Could not delete folder: ' + String(e)); }
   };
 
+  // --- drag & drop: moves are client-side (read → write → delete) ---
+  const [dragItem, setDragItem] = useState<{ kind: 'file' | 'folder'; path: string } | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
+
+  const moveNotebook = async (fromPath: string, toFolder: string) => {
+    if (!token) return;
+    const to = `${toFolder}${fromPath.split('/').pop()!}`;
+    if (to === fromPath) return;
+    try {
+      const doc = await vaultRead(fromPath, token);
+      await vaultWrite(to, doc.content || '', token, false);
+      await vaultDelete(fromPath, token);
+      if (fromPath === selectedPath) onSelect(to);
+      onRequestRefresh();
+    } catch (e) { alert('Could not move: ' + String(e)); }
+  };
+
+  const moveFolder = async (fromFolder: string, toParent: string) => {
+    if (!token) return;
+    const folderName = fromFolder.replace(/\/$/, '').split('/').pop()!;
+    const to = `${toParent}${folderName}/`;
+    if (to === fromFolder) return;
+    if (to.startsWith(fromFolder)) { alert("Can't move a folder into itself."); return; }
+    const descendants = files.filter((f) => f.path.startsWith(fromFolder));
+    try {
+      for (const f of descendants) {
+        const np = `${to}${f.path.slice(fromFolder.length)}`;
+        const doc = await vaultRead(f.path, token);
+        await vaultWrite(np, doc.content || '', token, false);
+        await vaultDelete(f.path, token);
+        if (f.path === selectedPath) onSelect(np);
+      }
+      setOpen((s) => { const n = new Set(s); n.add(toParent); n.add(to); return n; });
+      onRequestRefresh();
+    } catch (e) { alert('Could not move folder: ' + String(e)); }
+  };
+
+  const handleDrop = (targetFolder: string) => {
+    const item = dragItem;
+    setDragItem(null);
+    setDragOver(null);
+    if (!item) return;
+    if (item.kind === 'file') moveNotebook(item.path, targetFolder);
+    else moveFolder(item.path, targetFolder);
+  };
+
   const renderFolder = (node: Node, depth: number) => {
     const isOpen = open.has(node.path);
     return (
-      <div key={node.path}>
+      <div
+        key={node.path}
+        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragOver(node.path); }}
+        onDragLeave={(e) => { e.stopPropagation(); setDragOver((d) => (d === node.path ? null : d)); }}
+        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); handleDrop(node.path); }}
+      >
         <div
-          className="group flex items-center gap-1 px-2 py-1 rounded hover:bg-[#19232F] cursor-pointer"
+          draggable
+          onDragStart={(e) => { e.stopPropagation(); setDragItem({ kind: 'folder', path: node.path }); }}
+          className={`group flex items-center gap-1 px-2 py-1 rounded cursor-pointer ${dragOver === node.path ? 'bg-[#1d3a3a] ring-1 ring-[#2DB9B9]/50' : 'hover:bg-[#19232F]'}`}
           style={{ paddingLeft: depth * 12 + 6 }}
           onClick={() => toggle(node.path)}
         >
@@ -170,6 +224,8 @@ export default function UtilsTree({
     return (
       <div
         key={f.path}
+        draggable
+        onDragStart={(e) => { e.stopPropagation(); setDragItem({ kind: 'file', path: f.path }); }}
         className={`group flex items-center gap-1 px-2 py-1 rounded cursor-pointer ${active ? 'bg-[#19232F]' : 'hover:bg-[#19232F]'}`}
         style={{ paddingLeft: depth * 12 + 20 }}
         onClick={() => onSelect(f.path)}
@@ -191,7 +247,12 @@ export default function UtilsTree({
           <span title="Refresh" className="flex cursor-pointer" onClick={onRequestRefresh}><RefreshCw size={13} className="text-[#6A7888] hover:text-white" /></span>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto py-1.5">
+      <div
+        className={`flex-1 overflow-y-auto py-1.5 ${dragOver === utilsRoot ? 'bg-[#141d28]' : ''}`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(utilsRoot); }}
+        onDragLeave={() => setDragOver((d) => (d === utilsRoot ? null : d))}
+        onDrop={(e) => { e.preventDefault(); handleDrop(utilsRoot); }}
+      >
         {loading && <div className="px-3 py-2 text-xs text-[#6A7888]">Loading…</div>}
         {error && <div className="px-3 py-2 text-xs text-[#E24B4A]">{error}</div>}
         {!loading && !error && tree.folders.length === 0 && tree.files.length === 0 && (
