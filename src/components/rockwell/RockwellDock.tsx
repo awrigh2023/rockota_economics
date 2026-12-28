@@ -415,10 +415,8 @@ export default function RockwellDock() {
       }
     },
   );
-  // Vault grounding: search the vault each turn and feed matches to the model.
-  const [ground, setGround] = useState<boolean>(
-    () => localStorage.getItem("rw_vault_ctx") !== "0",
-  );
+  // Vault grounding is always on — Rockwell searches the vault each turn.
+  const ground = true;
   const [grounding, setGrounding] = useState<string | null>(null);
   const allowWrites = true; // always on; writes are still gated by propose-before-write in the bridge.
   const abortRefs = useRef<Record<string, AbortController>>({});
@@ -477,9 +475,6 @@ export default function RockwellDock() {
       };
     }
   }, [open, fullscreen, isNarrow]);
-  useEffect(() => {
-    localStorage.setItem("rw_vault_ctx", ground ? "1" : "0");
-  }, [ground]);
   useEffect(() => {
     localStorage.setItem("rw_task_by_chat", JSON.stringify(taskByChat));
   }, [taskByChat]);
@@ -2877,29 +2872,7 @@ export default function RockwellDock() {
             {s === "local" ? "Local model" : "Claude"}
           </button>
         ))}
-        {owner && (
-          <button
-            onClick={() => setGround((v) => !v)}
-            disabled={streaming}
-            title={
-              ground
-                ? "Vault grounding on — Rockwell searches your notes each turn"
-                : "Vault grounding off"
-            }
-            className="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors disabled:opacity-50"
-            style={
-              ground
-                ? { background: GOLD, color: NAVY }
-                : {
-                    background: "transparent",
-                    color: "rgba(0,0,0,0.65)",
-                    border: `1px solid ${GOLD}33`,
-                  }
-            }
-          >
-            Vault
-          </button>
-        )}
+
         {status?.connected && status.models.length > 0 && (
           <select
             value={model ?? ""}

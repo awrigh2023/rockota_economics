@@ -27,7 +27,7 @@ export default defineConfig({
         start_url: '/m',
         scope: '/',
         icons: [
-          { src: '/rockwell_icon_192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/rockwell_icon_192.png', sizes: '192x192', type: 'ima ge/png', purpose: 'any' },
           { src: '/rockwell_icon_512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: '/rockwell_icon_maskable_512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
