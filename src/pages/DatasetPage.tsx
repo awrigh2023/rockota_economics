@@ -14,6 +14,8 @@ import { useAuth } from "../context/AuthContext";
 
 // --- shared components ---
 import DatasetRefresh from "../components/DatasetRefresh";
+import DatasetCode from "../components/DatasetCode";
+import { isOwner } from "../lib/console";
 import {
   getTable,
   getTablePage,
@@ -37,7 +39,8 @@ export default function DatasetPage() {
 }
 
 function Dataset({ utilId, code }: { utilId: string; code: string }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const [view, setView] = useState<"data" | "code">("data");
   const [table, setTable] = useState<DataTable | null>(null);
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +223,23 @@ function Dataset({ utilId, code }: { utilId: string; code: string }) {
           />
         </div>
 
-        {error ? (
+        {isOwner(user) && (
+          <div className="flex gap-5 mb-5 border-b border-[#223041] text-sm">
+            {(["data", "code"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`pb-2 -mb-px border-b-2 capitalize transition-colors ${view === v ? "border-[#2DB9B9] text-white" : "border-transparent text-[#9FB0C0] hover:text-white"}`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {view === "code" ? (
+          <DatasetCode utilId={utilId} code={code} />
+        ) : error ? (
           <p className="text-[#E24B4A]">{error}</p>
         ) : loading ? (
           <p className="text-[#9FB0C0]">Loading…</p>
