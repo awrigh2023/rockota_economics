@@ -1,18 +1,4 @@
-/**
- * RockwellDock — the persistent Rockwell assistant window (bring-your-own-model).
- *
- * Mounted once in Layout (outside the router Outlet) so it follows the user
- * across every page and keeps its conversation while navigating. Bottom-right:
- * a collapsed orb launcher that expands into a chat panel.
- *
- * BYOM: the browser talks to a model on the user's machine via an
- * OpenAI-compatible endpoint — either a local runner (Ollama) or the Rockwell
- * bridge wrapping the user's Claude subscription. The `Model` toggle switches
- * between them; a dropdown picks the specific model.
- *
- * Chat history (owner only) is saved in the vault via chatStore: switch chats,
- * rename, delete. Vault/util tool wiring through the model comes next.
- */
+// --- React libraries ---
 import { useCallback, useEffect, useRef, useState, ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import ReactMarkdown, { Components } from "react-markdown";

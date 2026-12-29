@@ -47,7 +47,13 @@ interface NotebookEditorProps {
   py: any;
   ready: boolean;
   onSaved?: () => void;
+  dirtyRef?: { current: boolean }; // tells the page about unsaved changes
 }
+
+// The editor currently on screen for each notebook path, so a Rockwell reply
+// that finishes late can find it (or know that it's closed).
+type PlaceCell = (cells: Cell[]) => Cell[];
+const liveEditors = new Map<string, (place: PlaceCell) => void>();
 
 export default function NotebookEditor({
   path,
@@ -55,6 +61,7 @@ export default function NotebookEditor({
   py,
   ready,
   onSaved,
+  dirtyRef,
 }: NotebookEditorProps) {
   const [cells, setCells] = useState<Cell[]>([]);
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
@@ -74,29 +81,71 @@ export default function NotebookEditor({
 
   // Register this notebook with the Rockwell dock while it's open.
   useEffect(() => {
+    const insertHere = (place: PlaceCell) => {
+      setCells(place);
+      setDirty(true);
+    };
+    liveEditors.set(path, insertHere);
+
+    // If this notebook is closed when the reply lands, add the cells to its file.
+    const late: PlaceCell[] = [];
+    const flushLate = async () => {
+      await Promise.resolve(); // let every cell in the reply queue up first
+      const batch = late.splice(0);
+      try {
+        if (!token) throw new Error("Not signed in");
+        const doc = await vaultRead(path, token);
+        const next = batch.reduce(
+          (cs, place) => place(cs),
+          parseNotebook(doc.content || ""),
+        );
+        await vaultWrite(path, serializeNotebook(next), token);
+      } catch (e) {
+        alert(`Could not add cells to "${notebookTitle(path)}": ${String(e)}`);
+      }
+    };
+
     setOpenNotebook({
       path,
       title: notebookTitle(path),
       getCode: () => serializeNotebook(cellsRef.current),
       insertCell: (kind, source, position = "end") => {
-        setCells((cs) => {
-          const cell = { ...emptyCell(kind), source };
+        const cell = { ...emptyCell(kind), source };
+        const place: PlaceCell = (cs) => {
           if (position === "top") return [cell, ...cs];
-          if (position === "before-code") {
-            const i = cs.findIndex((c) => c.kind === "python");
-            if (i >= 0) {
-              const next = [...cs];
-              next.splice(i, 0, cell);
-              return next;
-            }
-          }
-          return [...cs, cell];
-        });
-        setDirty(true);
+          const i =
+            position === "before-code"
+              ? cs.findIndex((c) => c.kind === "python")
+              : -1;
+          return i >= 0
+            ? [...cs.slice(0, i), cell, ...cs.slice(i)]
+            : [...cs, cell];
+        };
+        const insertLive = liveEditors.get(path);
+        if (insertLive) insertLive(place);
+        else if (late.push(place) === 1) void flushLate();
       },
     });
-    return () => setOpenNotebook(null);
-  }, [path, setOpenNotebook]);
+    return () => {
+      if (liveEditors.get(path) === insertHere) liveEditors.delete(path);
+      setOpenNotebook(null);
+    };
+  }, [path, token, setOpenNotebook]);
+
+  // Unsaved changes: tell the page, and warn before a refresh or tab close.
+  useEffect(() => {
+    if (!dirty) return;
+    if (dirtyRef) dirtyRef.current = true;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      if (dirtyRef) dirtyRef.current = false;
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [dirty, dirtyRef]);
 
   // Load + parse the notebook whenever the path changes.
 

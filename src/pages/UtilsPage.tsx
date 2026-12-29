@@ -1,18 +1,12 @@
-// Utils — a notebook workspace backed by the user's vault. Notebooks live as
-// .md files under notes/users/{key}/utils/ (the utils/ parent is hidden). The
-// left pane is a file tree; the right pane is the open notebook.
-//
-// Pyodide (CPython in WebAssembly) is bootstrapped once here and shared across
-// every notebook the user opens, so switching notebooks is instant.
+// --- React libraries ---
+import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import { getTable, getTablePage } from "../lib/api";
+import { vaultList } from "../lib/vault-api";
+import UtilsTree from "../components/utils/UtilsTree";
+import NotebookEditor from "../components/utils/NotebookEditor";
 
-import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
-import { getTable, getTablePage } from '../lib/api';
-import { vaultList } from '../lib/vault-api';
-import UtilsTree from '../components/utils/UtilsTree';
-import NotebookEditor from '../components/utils/NotebookEditor';
-
-const PYODIDE_VERSION = 'v0.26.4';
+const PYODIDE_VERSION = "v0.26.4";
 
 // Defines `rk` in Python: `df = await rk.load("util", "code")` pulls a dataset
 // from the Data layer into a pandas DataFrame.
@@ -32,12 +26,26 @@ rk = _RK()
 export default function UtilsPage() {
   const { token } = useAuth();
   const tokenRef = useRef(token);
-  useEffect(() => { tokenRef.current = token; }, [token]);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
 
   const [ready, setReady] = useState(false);
   const [py, setPy] = useState<unknown>(null);
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const dirtyRef = useRef(false); // set by NotebookEditor while there are unsaved changes
+  const openNotebook = (path: string) => {
+    if (
+      path !== selectedPath &&
+      dirtyRef.current &&
+      !window.confirm(
+        "This notebook has unsaved changes. Leave without saving?",
+      )
+    )
+      return;
+    setSelectedPath(path);
+  };
   const [refreshKey, setRefreshKey] = useState(0);
   const [utilsRoot, setUtilsRoot] = useState<string | null>(null);
 
@@ -47,11 +55,13 @@ export default function UtilsPage() {
     if (!token) return;
     vaultList(token)
       .then((j) => {
-        const priv = (j.files || []).map((f) => f.path).find((p) => /^notes\/users\/[^/]+\//.test(p));
+        const priv = (j.files || [])
+          .map((f) => f.path)
+          .find((p) => /^notes\/users\/[^/]+\//.test(p));
         const m = priv?.match(/^(notes\/users\/[^/]+\/)/);
-        setUtilsRoot((m ? m[1] : 'notes/users/andrew/') + 'utils/');
+        setUtilsRoot((m ? m[1] : "notes/users/andrew/") + "utils/");
       })
-      .catch(() => setUtilsRoot('notes/users/andrew/utils/'));
+      .catch(() => setUtilsRoot("notes/users/andrew/utils/"));
   }, [token]);
 
   // Bootstrap Pyodide once.
@@ -62,47 +72,65 @@ export default function UtilsPage() {
       const w = window as any;
       if (!w.loadPyodide) {
         await new Promise<void>((resolve, reject) => {
-          const s = document.createElement('script');
+          const s = document.createElement("script");
           s.src = `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/pyodide.js`;
           s.onload = () => resolve();
-          s.onerror = () => reject(new Error('pyodide load failed'));
+          s.onerror = () => reject(new Error("pyodide load failed"));
           document.head.appendChild(s);
         });
       }
-      const pyodide = await w.loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/` });
-      await pyodide.loadPackage(['numpy', 'matplotlib', 'pandas']);
+      const pyodide = await w.loadPyodide({
+        indexURL: `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/`,
+      });
+      await pyodide.loadPackage(["numpy", "matplotlib", "pandas"]);
       await pyodide.runPythonAsync("import matplotlib; matplotlib.use('AGG')");
-      pyodide.registerJsModule('_rkjs', {
+      pyodide.registerJsModule("_rkjs", {
         fetchTable: async (util: string, code: string) => {
           const tok = tokenRef.current;
-          if (!tok) throw new Error('Not signed in');
+          if (!tok) throw new Error("Not signed in");
           // Non-paged tables serve rows via /api/table; large paged tables via /api/table/page.
           let rows: Record<string, unknown>[] = [];
-          try { rows = (await getTable(tok, util, code)).rows || []; } catch { /* try paged next */ }
+          try {
+            rows = (await getTable(tok, util, code)).rows || [];
+          } catch {
+            /* try paged next */
+          }
           if (rows.length === 0) {
-            try { rows = (await getTablePage(tok, util, code, 0, 500000)).rows || []; } catch { /* */ }
+            try {
+              rows =
+                (await getTablePage(tok, util, code, 0, 500000)).rows || [];
+            } catch {
+              /* */
+            }
           }
           return JSON.stringify(rows);
         },
       });
       await pyodide.runPythonAsync(RK_SETUP);
-      if (!cancelled) { setPy(pyodide); setReady(true); }
+      if (!cancelled) {
+        setPy(pyodide);
+        setReady(true);
+      }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
     <div className="w-full min-h-[calc(100vh-73px)] bg-[#0C1118] text-[#E8EEF4] flex">
       <div className="w-64 shrink-0 nb-tree">
-                {utilsRoot && (
+        {utilsRoot && (
           <UtilsTree
             token={token}
             utilsRoot={utilsRoot}
             selectedPath={selectedPath}
-            onSelect={setSelectedPath}
+            onSelect={openNotebook}
             refreshKey={refreshKey}
             onRequestRefresh={() => setRefreshKey((k) => k + 1)}
-            onDeleted={(p) => { if (p === selectedPath) setSelectedPath(null); }}
+            onDeleted={(p) => {
+              if (p === selectedPath) setSelectedPath(null);
+            }}
           />
         )}
       </div>
@@ -111,6 +139,7 @@ export default function UtilsPage() {
           {selectedPath ? (
             <NotebookEditor
               key={selectedPath}
+              dirtyRef={dirtyRef}
               path={selectedPath}
               token={token}
               py={py}
@@ -120,7 +149,9 @@ export default function UtilsPage() {
           ) : (
             <div className="text-[#6A7888] mt-20 text-center">
               <p className="text-lg mb-1">No notebook open</p>
-              <p className="text-sm">Pick one from the tree, or create a new notebook with +.</p>
+              <p className="text-sm">
+                Pick one from the tree, or create a new notebook with +.
+              </p>
             </div>
           )}
         </div>
