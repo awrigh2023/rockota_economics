@@ -62,6 +62,7 @@ export default function NotebookEditor({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState(false); // hide all editors, show only output
 
   const { setOpenNotebook, setDatasets } = useRockwell();
 
@@ -330,6 +331,12 @@ export default function NotebookEditor({
         <div className="flex items-center gap-3 nb-noprint">
           {dirty && <span className="text-xs text-[#C9A227]">Unsaved</span>}
           <button
+            onClick={() => setPreview((p) => !p)}
+            className="text-xs px-3 py-1.5 rounded-md border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 transition-colors"
+          >
+            {preview ? "Edit" : "Preview"}
+          </button>
+          <button
             onClick={saveAsPdf}
             disabled={!ready || printing}
             className="text-xs px-3 py-1.5 rounded-md border border-[#223041] text-[#9FB0C0] hover:text-white hover:border-[#2DB9B9]/50 disabled:opacity-40 transition-colors"
@@ -352,7 +359,7 @@ export default function NotebookEditor({
           className="nb-cell rounded-xl border border-[#223041] bg-[#101826] mb-4 overflow-hidden"
         >
           {" "}
-          {!hidden[c.id] && (
+          {!hidden[c.id] && !preview && (
             <CodeMirror
               value={c.source}
               onChange={(v) => updateSource(c.id, v)}
@@ -376,7 +383,9 @@ export default function NotebookEditor({
               </ReactMarkdown>
             </div>
           )}
-          <div className="nb-cellbar flex items-center justify-between border-t border-[#223041] px-4 py-2">
+          <div
+            className={`nb-cellbar flex items-center justify-between border-t border-[#223041] px-4 py-2${preview ? " hidden" : ""}`}
+          >
             {" "}
             <div className="flex items-center gap-3">
               <select
@@ -442,7 +451,7 @@ export default function NotebookEditor({
         </div>
       ))}
 
-      <div className="nb-addcell flex gap-3">
+      <div className={`nb-addcell flex gap-3${preview ? " hidden" : ""}`}>
         {" "}
         <button
           onClick={() => addCell("python")}
