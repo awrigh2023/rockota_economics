@@ -1,20 +1,29 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
-import Layout from './components/Layout';
-import ProtectedRoute from './components/ProtectedRoute';
-import HomeIndex from './pages/HomeIndex';
-import LibraryPage from './pages/LibraryPage';
-import ResearchPage from './pages/ResearchPage';
-import LoginPage from './pages/LoginPage';
-import DataPage from './pages/DataPage';
-import UtilsPage from './pages/UtilsPage';
-import UtilDetailPage from './pages/UtilDetailPage';
-import RockwellPage from './pages/RockwellPage';
-import DeckPage from './pages/DeckPage';
-import ConsolePage from './pages/ConsolePage';
-import MobilePage from './pages/MobilePage';
+// --- React libraries ---
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+
+// --- shared contexts ---
+import { AuthProvider } from "./context/AuthContext";
+
+// --- shared components ---
+import Layout from "./components/Layout";
+import ProtectedRoute from "./components/ProtectedRoute";
+import HomeIndex from "./pages/HomeIndex";
+import LibraryPage from "./pages/LibraryPage";
+import ResearchPage from "./pages/ResearchPage";
+import LoginPage from "./pages/LoginPage";
+import DataPage from "./pages/DataPage";
+import DatasetPage from "./pages/DatasetPage";
+import UtilsPage from "./pages/UtilsPage";
+import UtilDetailPage from "./pages/UtilDetailPage";
+import RockwellPage from "./pages/RockwellPage";
+import DeckPage from "./pages/DeckPage";
+import ConsolePage from "./pages/ConsolePage";
+import MobilePage from "./pages/MobilePage";
+
+// --- main component ---
 export function AppRouter() {
-  return <AuthProvider>
+  return (
+    <AuthProvider>
       <BrowserRouter>
         <Routes>
           {/* Full-screen mobile PWA surface — no desktop chrome */}
@@ -35,10 +44,12 @@ export function AppRouter() {
               <Route path="console" element={<ConsolePage />} />
               <Route path="utils" element={<UtilsPage />} />
               <Route path="data" element={<DataPage />} />
+              <Route path="data/:utilId/:code" element={<DatasetPage />} />
               <Route path="utils/:id" element={<UtilDetailPage />} />
             </Route>
           </Route>
         </Routes>
       </BrowserRouter>
-    </AuthProvider>;
+    </AuthProvider>
+  );
 }
