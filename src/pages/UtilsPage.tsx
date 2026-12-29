@@ -1,8 +1,8 @@
 // --- React libraries ---
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { getTable, getTablePage } from "../lib/api";
-import { vaultList } from "../lib/vault-api";
+import { getTable } from "../lib/api";
+import { API_URL, vaultList } from "../lib/vault-api";
 import UtilsTree from "../components/utils/UtilsTree";
 import NotebookEditor from "../components/utils/NotebookEditor";
 
@@ -92,19 +92,14 @@ export default function UtilsPage() {
           const table = await getTable(tok, util, code);
           if (!table.paged) return JSON.stringify(table.rows);
 
-          // Large tables: the server sends at most 1,000 rows per request, so
-          // fetch every page, a few at a time, keeping them in order.
-          const SIZE = 1000;
-          const first = await getTablePage(tok, util, code, 0, SIZE);
-          const rows = [...first.rows];
-          for (let start = SIZE; start < first.total; start += SIZE * 6) {
-            const batch = [];
-            for (let i = 0; i < 6 && start + i * SIZE < first.total; i++)
-              batch.push(getTablePage(tok, util, code, start + i * SIZE, SIZE));
-            for (const page of await Promise.all(batch))
-              rows.push(...page.rows);
-          }
-          return JSON.stringify(rows);
+          // Large tables come down in one bulk request, already as JSON text.
+          const query = new URLSearchParams({ util, code });
+          const res = await fetch(`${API_URL}/api/table/rows?${query}`, {
+            headers: { Authorization: `Bearer ${tok}` },
+          });
+          if (!res.ok)
+            throw new Error(`Could not load ${code} (${res.status})`);
+          return res.text();
         },
       });
       await pyodide.runPythonAsync(RK_SETUP);
