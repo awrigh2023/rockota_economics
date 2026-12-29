@@ -88,20 +88,21 @@ export default function UtilsPage() {
         fetchTable: async (util: string, code: string) => {
           const tok = tokenRef.current;
           if (!tok) throw new Error("Not signed in");
-          // Non-paged tables serve rows via /api/table; large paged tables via /api/table/page.
-          let rows: Record<string, unknown>[] = [];
-          try {
-            rows = (await getTable(tok, util, code)).rows || [];
-          } catch {
-            /* try paged next */
-          }
-          if (rows.length === 0) {
-            try {
-              rows =
-                (await getTablePage(tok, util, code, 0, 500000)).rows || [];
-            } catch {
-              /* */
-            }
+          // Small tables arrive whole. An unknown name throws here.
+          const table = await getTable(tok, util, code);
+          if (!table.paged) return JSON.stringify(table.rows);
+
+          // Large tables: the server sends at most 1,000 rows per request, so
+          // fetch every page, a few at a time, keeping them in order.
+          const SIZE = 1000;
+          const first = await getTablePage(tok, util, code, 0, SIZE);
+          const rows = [...first.rows];
+          for (let start = SIZE; start < first.total; start += SIZE * 6) {
+            const batch = [];
+            for (let i = 0; i < 6 && start + i * SIZE < first.total; i++)
+              batch.push(getTablePage(tok, util, code, start + i * SIZE, SIZE));
+            for (const page of await Promise.all(batch))
+              rows.push(...page.rows);
           }
           return JSON.stringify(rows);
         },
