@@ -1095,7 +1095,7 @@ export default function RockwellDock() {
     // Small local models have tiny context windows — keep only the most recent
     // turns within a char budget so long chats don't silently overflow/truncate.
     {
-      const MAX_CTX_CHARS = 24000;
+      const MAX_CTX_CHARS = source === "claude" ? 200000 : 24000;
       let total = 0;
       const kept: LocalMsg[] = [];
       for (let i = history.length - 1; i >= 0; i--) {

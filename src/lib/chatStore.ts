@@ -45,7 +45,8 @@ export function autoTitle(messages: ChatMessage[]): string {
 // ── serialize / parse ───────────────────────────────────────────────────────
 
 function extractJson(md: string): Record<string, unknown> | null {
-  const m = md.match(/```json\s*([\s\S]*?)```/);
+  // Greedy to the final fence: messages can contain ``` blocks themselves.
+  const m = md.match(/```json\s*([\s\S]*)```\s*$/);
   if (!m) return null;
   try {
     const data = JSON.parse(m[1].trim());
